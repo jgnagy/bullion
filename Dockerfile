@@ -41,7 +41,7 @@ COPY ./scripts/docker-entrypoint.sh /entrypoint.sh
 COPY --from=build /usr/local/bundle /usr/local/bundle
 COPY ./db /app/db
 COPY ./config.ru /app/config.ru
-COPY ./Itsi.rb /app/Itsi.rb
+COPY ./config/puma.rb /app/config/puma.rb
 COPY ./Rakefile /app/Rakefile
 
 RUN mkdir /ssl

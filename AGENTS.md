@@ -4,10 +4,10 @@ Guidelines for AI agents and automated tools working in this repository.
 
 ## Project Overview
 
-Bullion is a Ruby gem implementing an [ACMEv2](https://tools.ietf.org/html/rfc8555)-compatible Certificate Authority. It runs as a web service (Sinatra + [Itsi](https://itsi.fyi/)) and uses ActiveRecord for persistence.
+Bullion is a Ruby gem implementing an [ACMEv2](https://tools.ietf.org/html/rfc8555)-compatible Certificate Authority. It runs as a web service (Sinatra + [Puma](https://puma.io/)) and uses ActiveRecord for persistence.
 
 - **Language**: Ruby 3.4
-- **Framework**: Sinatra, Itsi (Rack-based)
+- **Framework**: Sinatra, Puma (Rack-based)
 - **ORM**: ActiveRecord (SQLite3 or [Trilogy](https://github.com/trilogy-libraries/trilogy) for MySQL/MariaDB)
 - **Testing**: RSpec
 - **Docs**: YARD

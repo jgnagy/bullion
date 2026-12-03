@@ -25,17 +25,20 @@ if %w[development test].include? ENV["RACK_ENV"]
     rack_env = "test"
     database_url = "sqlite3:#{File.expand_path(".")}/tmp/db/#{rack_env}.sqlite3"
     system("RACK_ENV=\"#{rack_env}\" DATABASE_URL=\"#{database_url}\" bundle exec rake db:migrate")
-    system(
-      "RACK_ENV=\"#{rack_env}\" DATABASE_URL=\"#{database_url}\" " \
-      "LOG_LEVEL='#{ENV.fetch("LOG_LEVEL", "info")}' " \
-      "itsi --daemonize"
+    pid = Process.spawn(
+      { "RACK_ENV" => rack_env, "DATABASE_URL" => database_url,
+        "LOG_LEVEL" => ENV.fetch("LOG_LEVEL", "info") },
+      "bundle", "exec", "puma", "-C", "config/puma.rb",
+      out: File.join(File.expand_path("."), "tmp", "puma.log"),
+      err: File.join(File.expand_path("."), "tmp", "puma.log"),
+      pgroup: true
     )
-    FileUtils.touch(File.join(File.expand_path("."), "tmp", "daemon.pid"))
+    File.write(File.join(File.expand_path("."), "tmp", "daemon.pid"), pid.to_s)
   end
 
   desc "Runs a foregrounded demo environment"
   task :foreground_demo do
-    system("itsi")
+    system("bundle exec puma -C config/puma.rb")
   end
 
   desc "Cleans up test or demo environment"
@@ -43,7 +46,12 @@ if %w[development test].include? ENV["RACK_ENV"]
     at_exit do
       pid_file = File.join(File.expand_path("."), "tmp", "daemon.pid")
       if File.exist?(pid_file)
-        system("itsi stop")
+        pid = File.read(pid_file).to_i
+        begin
+          Process.kill("TERM", -pid) # kill the whole process group
+        rescue Errno::ESRCH
+          nil
+        end
         FileUtils.rm_f(pid_file)
       end
       FileUtils.rm_f(File.join(File.expand_path("."), "tmp", "tls.crt"))

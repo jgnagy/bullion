@@ -147,7 +147,8 @@ RSpec.describe Bullion do
     end
   end
 
-  # Itsi serves each request in its own Fiber, but fibers share a thread.
+  # Puma serves each request in its own Fiber (via `fiber_per_request`), but
+  # all fibers on a thread share an ActiveSupport execution context by default.
   # ActiveRecord keys connection leases off ActiveSupport::IsolatedExecutionState,
   # so without fiber isolation concurrent request fibers would share (and race
   # on) a single database connection, which Trilogy rejects with
@@ -158,16 +159,12 @@ RSpec.describe Bullion do
       expect(ActiveSupport::IsolatedExecutionState.isolation_level).to eq(:fiber)
     end
 
-    it "gives concurrently scheduled fibers distinct execution contexts" do
-      require "itsi/scheduler"
+    it "gives each fiber a distinct execution context" do
       contexts = Queue.new
 
-      Thread.new do
-        Fiber.set_scheduler(Itsi::Scheduler.new)
-        2.times do
-          Fiber.schedule { contexts << ActiveSupport::IsolatedExecutionState.context }
-        end
-      end.join
+      2.times do
+        Fiber.new { contexts << ActiveSupport::IsolatedExecutionState.context }.resume
+      end
 
       execution_contexts = Array.new(contexts.size) { contexts.pop }
 

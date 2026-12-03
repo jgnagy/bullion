@@ -84,7 +84,7 @@ Install the gem:
 gem install bullion
 ```
 
-Bullion is a Rack application served by [Itsi](https://itsi.fyi/). After installing the gem, you'll need a `config.ru` and an `Itsi.rb` configuration file. The simplest approach is to create a working directory with your CA key pair and a minimal Rack config:
+Bullion is a Rack application served by [Puma](https://puma.io/). After installing the gem, you'll need a `config.ru` and a `config/puma.rb` configuration file. The simplest approach is to create a working directory with your CA key pair and a minimal Rack config:
 
 ```bash
 mkdir bullion-server && cd bullion-server
@@ -116,13 +116,12 @@ mappings = {
 run Rack::URLMap.new(mappings)
 RUBY
 
-# Initialize Itsi and run database migrations
-itsi init
+# Run database migrations
 DATABASE_URL=sqlite3:./bullion.db bullion-exec rake db:migrate
 
 # Start the server
 CA_DIR=. CA_SECRET=your-key-password CA_DOMAINS=example.com \
-  DATABASE_URL=sqlite3:./bullion.db itsi
+  DATABASE_URL=sqlite3:./bullion.db bundle exec puma -C config/puma.rb
 ```
 
 ### Database Setup
@@ -164,12 +163,11 @@ Whether run locally or via Docker, the following environment variables configure
 | `DNS01_NAMESERVERS` | _None_ | A comma-delimited list of nameservers to use for resolving [DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge) challenges. Usually you'll want this to be set to your _internal_ nameservers so internal names resolve correctly. When not set, it'll use the host's DNS. |
 | `LOG_LEVEL` | `warn` | Log level for Bullion. Supported levels (starting with the noisiest) are debug, info, warn, error, and fatal. |
 | `BULLION_PORT` | `9292` | TCP port Bullion will listen on. |
-| `THREADS` | `3` | Number of [Itsi threads](https://itsi.fyi/options/threads/) for processing requests. |
-| `WORKERS` | `1` | Number of [Itsi workers](https://itsi.fyi/options/workers/) to spawn. |
-| `WORKER_MEMORY_LIMIT` | `1024**3` | [Itsi worker memory limit](https://itsi.fyi/options/worker_memory_limit/) for each worker process (in bytes). Default is 1GiB. |
+| `THREADS` | `3` | Number of [Puma threads](https://puma.io/puma/file.deployment.html) for processing requests. |
+| `WORKERS` | `1` | Number of [Puma workers](https://puma.io/puma/file.deployment.html) to spawn. |
 | `RACK_ENV` | `production`* | When run via Docker, the default is `production`, when run via `rake local_demo` it is `development`. Used to tell Bullion if it is run in development mode or for testing. |
 
-Because Bullion serves requests through Itsi's [fiber scheduler](https://itsi.fyi/options/fiber_scheduler/), each in-flight request leases its own database connection. ActiveRecord's connection pool defaults to 5 connections, so raise `max_connections` on `DATABASE_URL` if you expect more concurrent requests. `checkout_timeout` (default 5 seconds) controls how long a request waits for a connection before failing.
+Because Bullion serves requests through Puma's [fiber-per-request](https://puma.io/puma/file.deployment.html), each in-flight request leases its own database connection. ActiveRecord's connection pool defaults to 5 connections, so raise `max_connections` on `DATABASE_URL` if you expect more concurrent requests. `checkout_timeout` (default 5 seconds) controls how long a request waits for a connection before failing.
 
 #### CA Secret
 
@@ -199,7 +197,7 @@ Then start Bullion with that same passphrase in the environment:
 
 ```bash
 export CA_SECRET='<the passphrase you encrypted the key with>'
-itsi
+bundle exec puma -C config/puma.rb
 ```
 
 In development and test environments (`RACK_ENV=development` or `RACK_ENV=test`),

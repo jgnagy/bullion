@@ -26,7 +26,7 @@ Gem::Specification.new do |spec|
       "bin/*",
       "db/**/*",
       "config.ru",
-      "Itsi.rb",
+      "config/puma.rb",
       "Rakefile",
       "README.md",
       "CHANGELOG.md",
@@ -43,7 +43,7 @@ Gem::Specification.new do |spec|
   spec.add_dependency "benchmark",            "~> 0.4"
   spec.add_dependency "dry-configurable",     "~> 1.1"
   spec.add_dependency "httparty",             "~> 0.21"
-  spec.add_dependency "itsi",                 "~> 0.2"
+  spec.add_dependency "puma", "~> 8.0"
   # Security floors: jwt 3.2.0 fixes CVE-2026-45363 (empty-key HMAC bypass);
   # json 2.21.2 fixes CVE-2026-71847 and supersedes the earlier parser fixes.
   spec.add_dependency "json",                 ">= 2.21.2", "< 3.0"

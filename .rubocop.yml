@@ -11,7 +11,7 @@ AllCops:
   - 'db/schema.rb'
   - 'vendor/**/*'
   - 'tmp/**/*'
-  - Itsi.rb
+  - config/puma.rb
   NewCops: enable
 
 Metrics/AbcSize:

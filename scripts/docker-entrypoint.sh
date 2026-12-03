@@ -1,4 +1,4 @@
 #!/bin/sh
 
 # Starts the server
-itsi
+bundle exec puma -C config/puma.rb

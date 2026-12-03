@@ -79,7 +79,7 @@ module Bullion
       write_service_log("ERROR", text)
     end
 
-    # Prefer Rack's error stream: Itsi wires it to its own log pipeline, while
+    # Prefer Rack's error stream: Puma wires it to its own log pipeline, while
     # a Logger captured at boot can point at a worker's closed/inherited stream.
     def write_service_log(level, text)
       message = text.dup.force_encoding(Encoding::UTF_8).scrub("?")

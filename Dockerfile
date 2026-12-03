@@ -22,7 +22,7 @@ RUN gem build bullion.gemspec \
 # the runtime stage below at the same path.
 RUN gem install --no-document /bullion.gem
 
-FROM ruby:4.0.9-slim
+FROM ruby:4.0.10-slim
 LABEL maintainer="Jonathan Gnagy <jonathan.gnagy@gmail.com>"
 
 ENV BULLION_PORT=9292

@@ -273,6 +273,28 @@ together with the openssl gem range Bullion already requires
 `badPublicKey` problem document rather than a server error; classical account
 keys are unaffected.
 
+### Post-quantum readiness
+
+Bullion's post-quantum and digest-less support spans CA signing, certificate
+requests, and account keys:
+
+- **CA signing keys:** ML-DSA-44/65/87, SLH-DSA, and Ed25519 CA keys are
+  supported and sign without a digest, as their algorithms require. RSA and
+  ECDSA CA keys remain supported and sign with a digest.
+- **Leaf CSRs:** subject keys using ML-DSA or SLH-DSA are accepted, with their
+  self-signatures verified at the ASN.1 `CertificationRequestInfo` level and
+  exact key and signature algorithm matching. ML-KEM, X25519, and X448 subject
+  keys cannot sign a self-signed CSR and are rejected with a `badCSR` problem.
+- **Account keys:** RFC 9964 AKP JWKs (ML-DSA, SLH-DSA) are supported for
+  account registration and JWS authentication; ML-KEM account keys are
+  rejected as unsignable.
+- **Requirements:** ML-DSA and SLH-DSA need OpenSSL 3.5 or newer and a matching
+  `openssl` gem (`>= 3.0, < 5.0`). An algorithm the runtime cannot provide
+  fails closed rather than being accepted.
+- **Digest sizing:** the default `auto` setting signs a P-384 CA key with
+  SHA-384 and a P-521 with SHA-512; `CA_SIGNING_DIGEST` can override the
+  selection (see [CA Signing Digest](#ca-signing-digest)).
+
 ### Integrating
 
 Any client that speaks the [ACMEv2](https://tools.ietf.org/html/rfc8555) protocol can be pointed at `/acme/directory` and everything else can be auto-discovered.

@@ -10,6 +10,20 @@ require "bullion"
 ActiveRecord::Base.establish_connection(ENV.fetch("DATABASE_URL", nil))
 ActiveRecord::Base.logger = Bullion::LOGGER
 
+# The ACME endpoint the integration examples talk to. Keeping the port in one
+# place means the boot wait and the examples agree when BULLION_PORT is set.
+module IntegrationServer
+  module_function
+
+  def port
+    Integer(ENV.fetch("BULLION_PORT", "9292"))
+  end
+
+  def integration_acme_url(path = "")
+    "http://localhost:#{port}/acme#{path}"
+  end
+end
+
 # Waits for the Puma process started by `rake demo` to accept TCP connections
 # before any integration example runs. Puma's startup time is not bounded, so
 # connecting inside `before(:all)` could race the listener and fail with
@@ -23,7 +37,7 @@ module IntegrationBoot
   TIMEOUT_SECONDS = 30
   RETRY_INTERVAL = 0.1
 
-  def wait!(port: Integer(ENV.fetch("BULLION_PORT", "9292")), timeout: TIMEOUT_SECONDS)
+  def wait!(port: IntegrationServer.port, timeout: TIMEOUT_SECONDS)
     deadline = monotonic_now + timeout
     loop do
       return if accepting?(port)
@@ -80,22 +94,37 @@ module IntegrationBoot
 
       The integration suite expects `rake demo` to have started Puma before the
       examples run. Start it with `bundle exec rake demo` (or run the full
-      `bundle exec rake test`) and check #{File.join(tmp_dir, "puma.log")}.
+      `bundle exec rake test`) and check #{puma_log_path}.
 
-      Puma log tail:
-      #{log_tail || "(no Puma log found)"}
+      #{log_section}
     MESSAGE
   end
 
-  def log_tail
-    path = File.join(tmp_dir, "puma.log")
-    return unless File.exist?(path)
+  # Only report the log when this run's `rake demo` actually wrote a pid file.
+  # Otherwise puma.log could be a leftover from an earlier successful run,
+  # which would contradict the "server is unavailable" message above.
+  def log_section
+    return "No current Puma log: `rake demo` did not start a server." unless daemon_pid
 
-    File.read(path).lines.last(20).join
+    tail = log_tail
+    return "Puma log #{puma_log_path} is missing or empty." unless tail
+
+    "Puma log tail:\n#{tail}"
+  end
+
+  def puma_log_path
+    File.join(tmp_dir, "puma.log")
+  end
+
+  def log_tail
+    return unless File.exist?(puma_log_path)
+
+    File.read(puma_log_path).lines.last(20).join
   end
 end
 
 RSpec.configure do |config|
+  config.include IntegrationServer
   config.include Rack::Test::Methods
 
   # Enable flags like --only-failures and --next-failure

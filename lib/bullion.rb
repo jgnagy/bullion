@@ -87,20 +87,33 @@ module Bullion
     @ca_key ||= load_ca_key
   end
 
-  # Loads the CA private key, decrypting it with the configured passphrase
+  # Loads the CA private key, decrypting it with the configured passphrase.
+  # The key may be an RSA, EC, Ed25519, ML-DSA, or SLH-DSA key.
   # @raise [ConfigError] if the key cannot be decrypted with the configured passphrase
-  # @return [OpenSSL::PKey::RSA, OpenSSL::PKey::EC] the decrypted CA private key
+  # @return [OpenSSL::PKey::PKey] the decrypted CA private key
   def self.load_ca_key
     pem = File.read(config.ca.key_path)
-    begin
-      OpenSSL::PKey::RSA.new(pem, config.ca.secret)
-    rescue OpenSSL::PKey::RSAError
-      OpenSSL::PKey::EC.new(pem, config.ca.secret)
-    end
-  rescue OpenSSL::PKey::ECError => e
+    ca_key_from_pem(pem)
+  rescue StandardError => e
     raise ConfigError,
           "Unable to decrypt the CA private key at #{config.ca.key_path}: check that CA_SECRET " \
           "matches the passphrase used to encrypt the key (#{e.message})"
+  end
+
+  # Loads a PEM-encoded private key, preferring the typed constructors
+  # for RSA and EC and falling back to the generic PEM reader for keys
+  # that the typed constructors reject (Ed25519, ML-DSA, SLH-DSA).
+  # @param pem [String] the PEM content of the private key
+  # @return [OpenSSL::PKey::PKey] the decrypted key
+  def self.ca_key_from_pem(pem)
+    secret = config.ca.secret
+    OpenSSL::PKey::RSA.new(pem, secret)
+  rescue OpenSSL::PKey::PKeyError
+    begin
+      OpenSSL::PKey::EC.new(pem, secret)
+    rescue OpenSSL::PKey::PKeyError
+      OpenSSL::PKey.read(pem, secret)
+    end
   end
 
   def self.ca_cert_file

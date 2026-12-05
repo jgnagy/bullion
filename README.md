@@ -208,6 +208,42 @@ demo and test tasks work out of the box; it logs a warning whenever it does so.
 That fallback is never used when `RACK_ENV` is `production` — or when `RACK_ENV` is
 unset, which is treated as a production-like environment.
 
+### Post-quantum account keys
+
+Bullion accepts `AKP` ("Algorithm Key Pair") JWKs as ACME account keys. The
+`AKP` key type, the base64url `pub` member, and the ML-DSA algorithms are
+specified in [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964). SLH-DSA uses
+the same AKP serialization from the IETF
+[SLH-DSA for JOSE and COSE](https://datatracker.ietf.org/doc/draft-ietf-cose-sphincs-plus/)
+draft. The signature algorithms supported for account authentication are:
+
+| JOSE `alg` | Specification |
+| --- | --- |
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | RFC 9964 / FIPS 204 |
+| `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | SLH-DSA JOSE draft / FIPS 205 |
+| `SLH-DSA-SHA2-128f`, `SLH-DSA-SHA2-192s/f`, `SLH-DSA-SHA2-256s/f`, `SLH-DSA-SHAKE-128f`, `SLH-DSA-SHAKE-192s/f`, `SLH-DSA-SHAKE-256s/f` | FIPS 205 (JOSE registration pending) |
+
+The SLH-DSA JOSE draft currently registers only the 128s parameter sets;
+Bullion accepts the full FIPS 205 family using the same AKP serialization.
+
+An AKP JWK carries the raw public key in the base64url `pub` member (never
+ASN.1 DER). The `alg` member is required and tells Bullion which
+SubjectPublicKeyInfo algorithm to build before verifying the account JWS with
+OpenSSL. Bullion stores only the public JWK; an AKP `priv` member sent with a
+registration request is ignored and never persisted. RSA, EC, and Ed25519
+account keys keep their existing behaviour.
+
+ML-KEM (`ML-KEM-512`, `ML-KEM-768`, `ML-KEM-1024`) is a key-encapsulation
+mechanism and cannot sign a JWS, so Bullion rejects it as an account key with
+a `badPublicKey` problem response.
+
+**Runtime requirement:** PQC account keys need an OpenSSL library that
+provides the ML-DSA and SLH-DSA algorithms, i.e. OpenSSL **3.5.0 or newer**,
+together with the openssl gem range Bullion already requires
+(`>= 3.0, < 5.0`). On an older OpenSSL the request is rejected with a clear
+`badPublicKey` problem document rather than a server error; classical account
+keys are unaffected.
+
 ### Integrating
 
 Any client that speaks the [ACMEv2](https://tools.ietf.org/html/rfc8555) protocol can be pointed at `/acme/directory` and everything else can be auto-discovered.

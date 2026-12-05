@@ -51,6 +51,13 @@ module Bullion
         def acme_type = "badPublicKey"
       end
 
+      # ACME exception for a public key algorithm the server does not know or
+      # whose OpenSSL provider support is unavailable at runtime. It remains a
+      # badPublicKey problem, but the distinct class lets callers and tests
+      # tell "this algorithm is not usable" apart from malformed key material.
+      class UnsupportedPublicKeyAlgorithm < BadPublicKey
+      end
+
       # ACME exception for unidentifiable certificates, e.g. a revocation
       # request for a certificate this CA never issued. RFC 8555 section 6.7
       # and the IANA ACME Error Types registry have no dedicated type for

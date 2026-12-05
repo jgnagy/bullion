@@ -52,6 +52,53 @@ module Bullion
         "1.3.101.111" => "X448"
       }.freeze
 
+      # RFC 9964 "AKP" (Algorithm Key Pair) signature algorithms mapped to
+      # their FIPS 204 / FIPS 205 SubjectPublicKeyInfo algorithm OIDs. AKP
+      # JWKs carry only the raw public key in "pub", so the algorithm OID has
+      # to come from the required "alg" member.
+      AKP_PUBLIC_KEY_OIDS = {
+        "ML-DSA-44" => "2.16.840.1.101.3.4.3.17",
+        "ML-DSA-65" => "2.16.840.1.101.3.4.3.18",
+        "ML-DSA-87" => "2.16.840.1.101.3.4.3.19",
+        "SLH-DSA-SHA2-128s" => "2.16.840.1.101.3.4.3.20",
+        "SLH-DSA-SHA2-128f" => "2.16.840.1.101.3.4.3.21",
+        "SLH-DSA-SHA2-192s" => "2.16.840.1.101.3.4.3.22",
+        "SLH-DSA-SHA2-192f" => "2.16.840.1.101.3.4.3.23",
+        "SLH-DSA-SHA2-256s" => "2.16.840.1.101.3.4.3.24",
+        "SLH-DSA-SHA2-256f" => "2.16.840.1.101.3.4.3.25",
+        "SLH-DSA-SHAKE-128s" => "2.16.840.1.101.3.4.3.26",
+        "SLH-DSA-SHAKE-128f" => "2.16.840.1.101.3.4.3.27",
+        "SLH-DSA-SHAKE-192s" => "2.16.840.1.101.3.4.3.28",
+        "SLH-DSA-SHAKE-192f" => "2.16.840.1.101.3.4.3.29",
+        "SLH-DSA-SHAKE-256s" => "2.16.840.1.101.3.4.3.30",
+        "SLH-DSA-SHAKE-256f" => "2.16.840.1.101.3.4.3.31"
+      }.freeze
+
+      # Raw public key sizes for the AKP signature algorithms, in bytes.
+      # RFC 9964 and the SLH-DSA JOSE draft carry the bare key material, so a
+      # "pub" member of the wrong size cannot be a valid key for its "alg".
+      AKP_PUBLIC_KEY_LENGTHS = {
+        "ML-DSA-44" => 1312,
+        "ML-DSA-65" => 1952,
+        "ML-DSA-87" => 2592,
+        "SLH-DSA-SHA2-128s" => 32,
+        "SLH-DSA-SHA2-128f" => 32,
+        "SLH-DSA-SHA2-192s" => 48,
+        "SLH-DSA-SHA2-192f" => 48,
+        "SLH-DSA-SHA2-256s" => 64,
+        "SLH-DSA-SHA2-256f" => 64,
+        "SLH-DSA-SHAKE-128s" => 32,
+        "SLH-DSA-SHAKE-128f" => 32,
+        "SLH-DSA-SHAKE-192s" => 48,
+        "SLH-DSA-SHAKE-192f" => 48,
+        "SLH-DSA-SHAKE-256s" => 64,
+        "SLH-DSA-SHAKE-256f" => 64
+      }.freeze
+
+      # ML-KEM is a key-encapsulation mechanism: it has no signature
+      # operation, so an ML-KEM key can never authenticate an ACME JWS.
+      ML_KEM_ALGORITHMS = %w[ML-KEM-512 ML-KEM-768 ML-KEM-1024].freeze
+
       # Converts the incoming key data to an OpenSSL public key usable to verify JWT signatures
       def openssl_compat(key_data)
         # An OpenSSL key (e.g. a certificate's public key) is already usable;
@@ -65,7 +112,25 @@ module Bullion
           key_data_to_ecdsa(key_data)
         when "OKP"
           key_data_to_eddsa(key_data)
+        when "AKP"
+          key_data_to_akp(key_data)
         end
+      end
+
+      # Returns the public portion of an account JWK. An RFC 9964 AKP private
+      # key carries its seed in "priv"; registration requests are public-key
+      # material, so never persist a supplied private member.
+      def public_jwk(key_data)
+        return key_data unless key_data.is_a?(Hash) && key_data["kty"] == "AKP"
+        return key_data unless key_data.key?("priv")
+
+        key_data.except("priv")
+      end
+
+      # Whether the JOSE algorithm name is a signature-capable AKP algorithm
+      # (ML-DSA or SLH-DSA) that Bullion can verify a JWS with.
+      def pqc_signature_algorithm?(alg)
+        alg.is_a?(String) && AKP_PUBLIC_KEY_OIDS.key?(alg)
       end
 
       # @see https://tools.ietf.org/html/rfc7518#page-30
@@ -153,6 +218,72 @@ module Bullion
         end
       end
 
+      # Converts an RFC 9964 "AKP" JWK for an ML-DSA or SLH-DSA public key.
+      # The raw public key in "pub" is wrapped in the SubjectPublicKeyInfo
+      # structure OpenSSL expects; the algorithm OID comes from "alg".
+      def key_data_to_akp(key_data)
+        alg = akp_algorithm(key_data)
+        public_key = akp_public_key_bytes(key_data["pub"], alg)
+        spki = akp_subject_public_key_info(AKP_PUBLIC_KEY_OIDS[alg], public_key)
+
+        load_akp_key(spki, alg)
+      end
+
+      def akp_algorithm(key_data)
+        alg = key_data["alg"]
+        unless alg.is_a?(String) && !alg.empty?
+          raise Bullion::Acme::Errors::BadPublicKey,
+                'AKP JWK requires an "alg" member'
+        end
+
+        if ML_KEM_ALGORITHMS.include?(alg)
+          raise Bullion::Acme::Errors::UnsupportedPublicKeyAlgorithm,
+                "#{alg} is a key-encapsulation mechanism and cannot sign an ACME JWS; " \
+                "use a signature key such as ML-DSA-65"
+        end
+
+        return alg if AKP_PUBLIC_KEY_OIDS.key?(alg)
+
+        raise Bullion::Acme::Errors::UnsupportedPublicKeyAlgorithm,
+              "Unsupported AKP algorithm: #{alg.inspect}; supported algorithms are " \
+              "#{AKP_PUBLIC_KEY_OIDS.keys.join(", ")}"
+      end
+
+      def load_akp_key(spki, alg)
+        OpenSSL::PKey.read(spki)
+      rescue OpenSSL::PKey::PKeyError, OpenSSL::ASN1::ASN1Error => e
+        raise Bullion::Acme::Errors::UnsupportedPublicKeyAlgorithm,
+              "OpenSSL cannot load a #{alg} public key; OpenSSL 3.5 or newer is " \
+              "required (#{e.message})"
+      end
+
+      def akp_public_key_bytes(encoded, alg)
+        unless encoded.is_a?(String) && !encoded.empty?
+          raise Bullion::Acme::Errors::BadPublicKey,
+                "AKP JWK for #{alg} is missing its \"pub\" member"
+        end
+
+        public_key = base64_to_octet(encoded)
+        expected_length = AKP_PUBLIC_KEY_LENGTHS[alg]
+        unless public_key.bytesize == expected_length
+          raise Bullion::Acme::Errors::BadPublicKey,
+                "Invalid #{alg} public key length: expected #{expected_length} bytes, " \
+                "got #{public_key.bytesize}"
+        end
+
+        public_key
+      rescue ArgumentError
+        raise Bullion::Acme::Errors::BadPublicKey,
+              "AKP JWK \"pub\" member for #{alg} is not valid base64url"
+      end
+
+      def akp_subject_public_key_info(oid, public_key)
+        algorithm = OpenSSL::ASN1::Sequence.new([OpenSSL::ASN1::ObjectId(oid)])
+        OpenSSL::ASN1::Sequence.new(
+          [algorithm, OpenSSL::ASN1::BitString.new(public_key)]
+        ).to_der
+      end
+
       def base64_to_long(data)
         Base64.urlsafe_decode64(data).to_s.unpack("C*").map do |byte|
           to_hex(byte)
@@ -164,8 +295,8 @@ module Bullion
       end
 
       def digest_from_alg(alg)
-        # EdDSA doesn't use a separate digest step
-        return nil if alg.downcase == "eddsa"
+        # EdDSA, ML-DSA, and SLH-DSA sign without a separate digest step
+        return nil if alg.downcase == "eddsa" || pqc_signature_algorithm?(alg)
 
         if alg.end_with?("256")
           OpenSSL::Digest.new("SHA256")

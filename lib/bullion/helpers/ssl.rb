@@ -248,6 +248,16 @@ module Bullion
         (["DNS:#{cn}"] + [*existing_sans]).uniq
       end
 
+      # Signs a certificate with the CA key.
+      # Keys that do not accept an explicit digest (Ed25519, ML-DSA,
+      # SLH-DSA) must be used without one, so retry without a digest
+      # when OpenSSL rejects the explicit digest.
+      def sign_certificate(cert)
+        cert.sign(Bullion.ca_key, OpenSSL::Digest.new("SHA256"))
+      rescue OpenSSL::X509::CertificateError
+        cert.sign(Bullion.ca_key, nil)
+      end
+
       # Signs an ACME CSR
       # rubocop:disable-next Metrics/AbcSize
       def sign_csr(csr, username)
@@ -270,7 +280,7 @@ module Bullion
 
         csr_cert, sans = manage_csr_extensions(csr, csr_cert)
 
-        csr_cert.sign(Bullion.ca_key, OpenSSL::Digest.new("SHA256"))
+        sign_certificate(csr_cert)
 
         cert.data = csr_cert.to_pem
         cert.alternate_names = sans unless sans.empty?

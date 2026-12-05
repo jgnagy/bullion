@@ -171,4 +171,90 @@ RSpec.describe Bullion do
       expect(execution_contexts.uniq.size).to eq(2)
     end
   end
+
+  describe ".ca_key_from_pem" do
+    context "with RSA keys" do
+      it "loads RSA keys through the typed constructor" do
+        key = OpenSSL::PKey::RSA.new(2048)
+        loaded = described_class.ca_key_from_pem(key.to_pem)
+        expect(loaded).to be_a(OpenSSL::PKey::RSA)
+      end
+    end
+
+    context "with EC keys" do
+      it "loads EC keys through the typed constructor" do
+        key = OpenSSL::PKey::EC.generate("prime256v1")
+        loaded = described_class.ca_key_from_pem(key.to_pem)
+        expect(loaded).to be_a(OpenSSL::PKey::EC)
+      end
+    end
+
+    context "with Ed25519 keys" do
+      it "loads Ed25519 keys through the generic PEM reader" do
+        key = OpenSSL::PKey.generate_key("ED25519")
+        pem = key.private_to_pem
+        loaded = described_class.ca_key_from_pem(pem)
+        expect(loaded).to be_a(OpenSSL::PKey::PKey)
+      end
+    end
+
+    context "with ML-DSA keys" do
+      it "loads ML-DSA keys through the generic PEM reader" do
+        key = OpenSSL::PKey.generate_key("ML-DSA-65")
+        pem = key.private_to_pem
+        loaded = described_class.ca_key_from_pem(pem)
+        expect(loaded).to be_a(OpenSSL::PKey::PKey)
+      end
+    end
+
+    context "with ML-KEM keys" do
+      it "loads ML-KEM keys through the generic PEM reader" do
+        key = OpenSSL::PKey.generate_key("ML-KEM-768")
+        pem = key.private_to_pem
+        loaded = described_class.ca_key_from_pem(pem)
+        expect(loaded).to be_a(OpenSSL::PKey::PKey)
+      end
+    end
+
+    context "with unparseable PEM data" do
+      it "raises" do
+        expect { described_class.ca_key_from_pem("not a pem") }
+          .to raise_error(OpenSSL::PKey::PKeyError)
+      end
+    end
+
+    context "with an encrypted ML-DSA key" do
+      around do |example|
+        original_secret = described_class.config.ca.secret
+        described_class.config.ca.secret = "s3cret"
+        example.run
+      ensure
+        described_class.config.ca.secret = original_secret
+      end
+
+      it "loads the key with the configured passphrase" do
+        key = OpenSSL::PKey.generate_key("ML-DSA-65")
+        pem = key.private_to_pem(OpenSSL::Cipher.new("aes-256-cbc"), "s3cret")
+        loaded = described_class.ca_key_from_pem(pem)
+        expect(loaded).to be_a(OpenSSL::PKey::PKey)
+      end
+    end
+
+    context "with an encrypted ML-DSA key and a wrong passphrase" do
+      around do |example|
+        original_secret = described_class.config.ca.secret
+        described_class.config.ca.secret = "wrong"
+        example.run
+      ensure
+        described_class.config.ca.secret = original_secret
+      end
+
+      it "raises" do
+        key = OpenSSL::PKey.generate_key("ML-DSA-65")
+        pem = key.private_to_pem(OpenSSL::Cipher.new("aes-256-cbc"), "s3cret")
+        expect { described_class.ca_key_from_pem(pem) }
+          .to raise_error(OpenSSL::PKey::PKeyError)
+      end
+    end
+  end
 end

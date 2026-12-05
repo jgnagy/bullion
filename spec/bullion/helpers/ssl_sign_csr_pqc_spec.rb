@@ -1,9 +1,9 @@
 # frozen_string_literal: true
 
 RSpec.describe(Bullion::Helpers::Ssl) do
-  # Exercises the certificate issuance path (Helpers::Ssl#sign_csr)
-  # with a PQC CA key: leaf certificates keep a classical public
-  # key, but are signed without an explicit digest.
+  # Exercises the certificate issuance path (Helpers::Ssl#sign_csr): how
+  # the CA key type and the CA_SIGNING_DIGEST setting determine the
+  # signature algorithm of the issued leaf certificate.
   let(:ca_key) { OpenSSL::PKey.generate_key("ML-DSA-65") }
 
   let(:ca_cert) do
@@ -60,13 +60,21 @@ RSpec.describe(Bullion::Helpers::Ssl) do
     original_key = Bullion.instance_variable_get(:@ca_key)
     original_cert = Bullion.instance_variable_get(:@ca_cert)
     original_cert_file = Bullion.instance_variable_get(:@ca_cert_file)
-    Bullion.instance_variable_set(:@ca_key, ca_key)
-    Bullion.instance_variable_set(:@ca_cert, ca_cert)
+    original_digest = Bullion.config.ca.signing_digest
+    begin
+      Bullion.instance_variable_set(:@ca_key, ca_key)
+      Bullion.instance_variable_set(:@ca_cert, ca_cert)
+    rescue OpenSSL::PKey::PKeyError, NoMethodError, ArgumentError
+      # A runtime without the CA key's algorithm (ML-DSA and SLH-DSA need
+      # OpenSSL 3.5+) cannot build the CA material; skip rather than error.
+      skip "CA key algorithm unavailable in #{OpenSSL::OPENSSL_VERSION}"
+    end
     example.run
   ensure
     Bullion.instance_variable_set(:@ca_key, original_key)
     Bullion.instance_variable_set(:@ca_cert, original_cert)
     Bullion.instance_variable_set(:@ca_cert_file, original_cert_file)
+    Bullion.config.ca.signing_digest = original_digest
   end
 
   it "signs the certificate without a digest for a PQC CA key" do
@@ -87,6 +95,7 @@ RSpec.describe(Bullion::Helpers::Ssl) do
       cert = result.first
 
       expect(cert).to be_an(OpenSSL::X509::Certificate)
+      expect(cert.signature_algorithm).to eq("ED25519")
       expect(cert.verify(ca_key)).to be(true)
     end
   end
@@ -102,6 +111,68 @@ RSpec.describe(Bullion::Helpers::Ssl) do
       expect(cert).to be_an(OpenSSL::X509::Certificate)
       expect(cert.public_key.raw_public_key).to eq(leaf_key.raw_public_key)
       expect(cert.verify(ca_key)).to be(true)
+    end
+  end
+
+  context "with an ECDSA P-384 CA key" do
+    let(:ca_key) { OpenSSL::PKey::EC.generate("secp384r1") }
+
+    it "signs the issued certificate with SHA-384" do
+      result = signer.sign_csr(csr, "p384_digest_test")
+      cert = result.first
+
+      expect(cert.signature_algorithm).to eq("ecdsa-with-SHA384")
+      expect(cert.verify(ca_key)).to be(true)
+    end
+  end
+
+  context "with an RSA CA key" do
+    let(:ca_key) { OpenSSL::PKey::RSA.new(2048) }
+
+    it "signs the issued certificate with SHA-256" do
+      result = signer.sign_csr(csr, "rsa_digest_test")
+      cert = result.first
+
+      expect(cert.signature_algorithm).to eq("sha256WithRSAEncryption")
+      expect(cert.verify(ca_key)).to be(true)
+    end
+  end
+
+  context "with an explicit CA_SIGNING_DIGEST" do
+    let(:ca_key) { OpenSSL::PKey::EC.generate("secp384r1") }
+
+    before { Bullion.config.ca.signing_digest = "sha512" }
+
+    it "overrides the automatic digest for the CA key" do
+      result = signer.sign_csr(csr, "digest_override_test")
+      cert = result.first
+
+      expect(cert.signature_algorithm).to eq("ecdsa-with-SHA512")
+      expect(cert.verify(ca_key)).to be(true)
+    end
+  end
+
+  context "with CA_SIGNING_DIGEST=none" do
+    before { Bullion.config.ca.signing_digest = "none" }
+
+    context "with an RSA CA key" do
+      let(:ca_key) { OpenSSL::PKey::RSA.new(2048) }
+
+      it "refuses to sign a key that requires a digest" do
+        expect { signer.sign_csr(csr, "none_rsa_test") }.to(
+          raise_error(Bullion::ConfigError, /requires a signing digest/)
+        )
+      end
+    end
+
+    context "with an ECDSA CA key" do
+      let(:ca_key) { OpenSSL::PKey::EC.generate("secp384r1") }
+
+      it "refuses to sign a key that requires a digest" do
+        expect { signer.sign_csr(csr, "none_ec_test") }.to(
+          raise_error(Bullion::ConfigError, /requires a signing digest/)
+        )
+      end
     end
   end
 end

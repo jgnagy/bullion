@@ -202,6 +202,8 @@ RSpec.describe Bullion::Services::CA do
 
       # Verify the certificate is signed by the CA
       expect(cert.verify(Bullion.ca_key)).to be(true)
+      # The default CA_SIGNING_DIGEST selects SHA-256 for the RSA CA key
+      expect(cert.signature_algorithm).to eq("sha256WithRSAEncryption")
 
       extensions = cert.extensions.to_h { |ext| [ext.oid, ext.value] }
       expect(extensions["basicConstraints"]).to eq("CA:FALSE")

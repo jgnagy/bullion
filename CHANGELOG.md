@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.12.4](https://github.com/jgnagy/bullion/compare/bullion/v0.12.3...bullion/v0.12.4) (2026-12-05)
+
+
+### Features
+
+* load PQC and Ed25519 CA keys ([ec92c7f](https://github.com/jgnagy/bullion/commit/ec92c7f12f5dd30c64db644d526cd0a5930a7037))
+* sign certificates without a digest for digest-less CA keys ([4b9c009](https://github.com/jgnagy/bullion/commit/4b9c0099c0bac5e8606b0f9f76aff62b97cebc78))
+* support PQC account JWKs ([14cb988](https://github.com/jgnagy/bullion/commit/14cb9885a6dd2350b1e02d7e5c5230b987988730))
+* support PQC account JWKs (ML-DSA/SLH-DSA) for ACME accounts ([4e68f85](https://github.com/jgnagy/bullion/commit/4e68f85a9d58f38519902688472beab40b4e631c))
+* support PQC and Ed25519 CA signing keys ([ccf57b0](https://github.com/jgnagy/bullion/commit/ccf57b0b9527c5d8bc6432c7a8944fea812621fc))
+* support PQC leaf public keys in ACME CSR validation ([1d8e0a1](https://github.com/jgnagy/bullion/commit/1d8e0a1d913c03cde17ca8a353385be3a1af4e2e))
+* validate post-quantum CSR subject keys ([9c4fff1](https://github.com/jgnagy/bullion/commit/9c4fff1d9a3fffc8f2b3abd3d5d777e0aa2579ec))
+
+
+### Bug Fixes
+
+* **docker:** build on Ruby 4.0.10 to match the runtime image ([e2c5180](https://github.com/jgnagy/bullion/commit/e2c51802290fc7b40df7eccacd41776acfb5e604))
+* harden PQC account JWS verification ([7171cd0](https://github.com/jgnagy/bullion/commit/7171cd07e39bb90b872611d892626b1dc66b28f4))
+* report unverifiable classical CSRs accurately ([a1b69eb](https://github.com/jgnagy/bullion/commit/a1b69eb283f3a1d6499dec3443db47d6bb94004e))
+* return problem responses on all account and certificate routes ([2c8ab40](https://github.com/jgnagy/bullion/commit/2c8ab40f6003f653e6ae14eea73b0d7f85165b3d))
+
 ## [0.12.3](https://github.com/jgnagy/bullion/compare/bullion/v0.12.2...bullion/v0.12.3) (2026-12-05)
 
 

@@ -1,4 +1,4 @@
-FROM ruby:4.0.9 AS build
+FROM ruby:4.0.10 AS build
 
 ENV RACK_ENV=development
 

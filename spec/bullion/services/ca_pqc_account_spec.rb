@@ -268,6 +268,68 @@ RSpec.describe Bullion::Services::CA do
         "urn:ietf:params:acme:error:malformed"
       )
     end
+
+    it "returns a badPublicKey problem on a payload-bearing request" do
+      ec_key = ecdsa_key
+      account = create_account(ecdsa_public_key_hash(ec_key))
+      nonce = fresh_nonce
+      protected_header = {
+        typ: "JWT",
+        alg: "ML-DSA-65",
+        kid: "http://example.org/accounts/#{account.id}",
+        nonce:,
+        url: "/orders"
+      }.to_json
+      payload = {
+        identifiers: [{ "type" => "dns", "value" => "pqc.test.domain" }]
+      }.to_json
+
+      body = {
+        protected: acme_base64(protected_header),
+        payload: acme_base64(payload),
+        signature: acme_base64("not a PQC signature")
+      }.to_json
+
+      post "/orders", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["type"]).to eq(
+        "urn:ietf:params:acme:error:badPublicKey"
+      )
+    end
+  end
+
+  describe "when JWS verification fails on previously unguarded routes" do
+    let(:ec_key) { ecdsa_key }
+    let(:account) { create_account(ecdsa_public_key_hash(ec_key)) }
+
+    %w[/accounts/:id /accounts/:id/orders /certificates/:id].each do |template|
+      it "returns a problem document for #{template}" do
+        nonce = fresh_nonce
+        path = template.gsub(":id", account.id.to_s)
+        protected_header = {
+          typ: "JWT",
+          alg: "ML-DSA-65",
+          kid: "http://example.org/accounts/#{account.id}",
+          nonce:,
+          url: path
+        }.to_json
+
+        body = {
+          protected: acme_base64(protected_header),
+          payload: "",
+          signature: acme_base64("not a PQC signature")
+        }.to_json
+
+        post path, body, { "CONTENT_TYPE" => "application/jose+json" }
+
+        expect(last_response.status).to eq(400)
+        expect(last_response.headers["Content-Type"]).to eq("application/problem+json")
+        expect(JSON.parse(last_response.body)["type"]).to eq(
+          "urn:ietf:params:acme:error:malformed"
+        )
+      end
+    end
   end
 
   describe "with an ML-KEM account key" do

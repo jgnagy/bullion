@@ -542,6 +542,72 @@ RSpec.describe Bullion::Services::CA do
       expect(parsed_body["orders"]).to match(%r{^http://.+/accounts/[0-9]+/orders$})
     end
 
+    it "verifies a kid-authenticated request with an empty payload" do
+      account_key = eddsa_key
+      account = Bullion::Models::Account.create!(
+        tos_agreed: true,
+        contacts: [account_email],
+        public_key: eddsa_public_key_hash(account_key)
+      )
+
+      get "/nonces"
+      nonce = last_response.headers["Replay-Nonce"]
+
+      protected_header = {
+        typ: "JWT",
+        alg: "EdDSA",
+        kid: "http://example.org/accounts/#{account.id}",
+        nonce:,
+        url: "/accounts/#{account.id}"
+      }.to_json
+      encoded_protected = acme_base64(protected_header)
+      signature_data = "#{encoded_protected}."
+
+      body = {
+        protected: encoded_protected,
+        payload: "",
+        signature: acme_sign(account_key, signature_data)
+      }.to_json
+
+      post "/accounts/#{account.id}", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response).to be_ok
+      expect(JSON.parse(last_response.body)["status"]).to eq("valid")
+    end
+
+    it "rejects an invalid empty-payload signature" do
+      account_key = eddsa_key
+      account = Bullion::Models::Account.create!(
+        tos_agreed: true,
+        contacts: [account_email],
+        public_key: eddsa_public_key_hash(account_key)
+      )
+
+      get "/nonces"
+      nonce = last_response.headers["Replay-Nonce"]
+
+      protected_header = {
+        typ: "JWT",
+        alg: "EdDSA",
+        kid: "http://example.org/accounts/#{account.id}",
+        nonce:,
+        url: "/accounts/#{account.id}"
+      }.to_json
+
+      body = {
+        protected: acme_base64(protected_header),
+        payload: "",
+        signature: acme_base64("not a valid signature")
+      }.to_json
+
+      post "/accounts/#{account.id}", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["type"]).to eq(
+        "urn:ietf:params:acme:error:malformed"
+      )
+    end
+
     it "allows submitting new orders" do
       account_key = eddsa_key
 

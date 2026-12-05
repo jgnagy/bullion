@@ -61,12 +61,14 @@ module Bullion
                     Base64.urlsafe_decode64(signature)
                   end
 
-            compat_public_key.verify(
-              digest,
-              sig,
-              "#{@json_body[:protected]}."
-            )
-          rescue OpenSSL::PKey::PKeyError, TypeError, ArgumentError => e
+            signing_input = "#{@json_body[:protected]}."
+            if compat_public_key.is_a?(OpenSSL::PKey::PKey)
+              compat_public_key.verify(digest, sig, signing_input)
+            else
+              # Ed25519::VerifyKey takes the signature and message only.
+              compat_public_key.verify(sig, signing_input)
+            end
+          rescue OpenSSL::PKey::PKeyError, Ed25519::VerifyError, TypeError, ArgumentError => e
             raise Bullion::Acme::Errors::Malformed,
                   "JWS signature verification failed: #{e.message}"
           end

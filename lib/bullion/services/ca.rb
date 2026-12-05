@@ -174,6 +174,9 @@ module Bullion
           orders: uri("/accounts/#{@user.id}/orders"),
           contact: @user.contacts
         }.to_json
+      rescue Bullion::Acme::Error => e
+        content_type "application/problem+json"
+        halt 400, { type: e.acme_error, detail: e.message }.to_json
       end
 
       post "/accounts/:id/orders" do
@@ -191,6 +194,9 @@ module Bullion
         {
           orders: @user.orders.map { uri("/orders/#{it.id}") }
         }.to_json
+      rescue Bullion::Acme::Error => e
+        content_type "application/problem+json"
+        halt 400, { type: e.acme_error, detail: e.message }.to_json
       end
 
       # Endpoint for creating new orders
@@ -374,6 +380,9 @@ module Bullion
         else
           halt_acme_error(422, Bullion::Acme::Errors::OrderNotReady, "Order not valid")
         end
+      rescue Bullion::Acme::Error => e
+        content_type "application/problem+json"
+        halt 400, { type: e.acme_error, detail: e.message }.to_json
       end
 
       # Revokes a certificate

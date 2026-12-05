@@ -220,8 +220,11 @@ draft. The signature algorithms supported for account authentication are:
 | JOSE `alg` | Specification |
 | --- | --- |
 | `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | RFC 9964 / FIPS 204 |
-| `SLH-DSA-SHA2-128s/f`, `SLH-DSA-SHA2-192s/f`, `SLH-DSA-SHA2-256s/f` | SLH-DSA JOSE draft / FIPS 205 |
-| `SLH-DSA-SHAKE-128s/f`, `SLH-DSA-SHAKE-192s/f`, `SLH-DSA-SHAKE-256s/f` | SLH-DSA JOSE draft / FIPS 205 |
+| `SLH-DSA-SHA2-128s`, `SLH-DSA-SHAKE-128s` | SLH-DSA JOSE draft / FIPS 205 |
+| `SLH-DSA-SHA2-128f`, `SLH-DSA-SHA2-192s/f`, `SLH-DSA-SHA2-256s/f`, `SLH-DSA-SHAKE-128f`, `SLH-DSA-SHAKE-192s/f`, `SLH-DSA-SHAKE-256s/f` | FIPS 205 (JOSE registration pending) |
+
+The SLH-DSA JOSE draft currently registers only the 128s parameter sets;
+Bullion accepts the full FIPS 205 family using the same AKP serialization.
 
 An AKP JWK carries the raw public key in the base64url `pub` member (never
 ASN.1 DER). The `alg` member is required and tells Bullion which

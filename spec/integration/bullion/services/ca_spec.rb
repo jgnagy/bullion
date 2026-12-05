@@ -37,7 +37,9 @@ RSpec.describe Bullion::Services::CA do
   it "allows new client registrations" do
     expect(@acme_account.kid).to be_a(String)
     expect(URI(@acme_account.kid)).to be_a(URI)
-    expect(URI(@acme_account.kid).path).to eq("/acme/accounts/1")
+    # Account ids depend on what earlier examples in the suite created, so
+    # assert the shape of the URL rather than a specific sequence number.
+    expect(URI(@acme_account.kid).path).to match(%r{\A/acme/accounts/\d+\z})
   end
 
   describe "valid requests" do

@@ -36,19 +36,23 @@ module Bullion
         # Either use the provided key or find the current user's public key
         public_key = key || user_public_key
 
+        # An AKP JWK names its algorithm, and the JWS header must agree.
+        validate_account_key_algorithm!(public_key)
+
         # Convert the key to an OpenSSL-compatible key
         compat_public_key = openssl_compat(public_key)
 
         # Validate the payload was signed with the private key for the public key
         if @payload_data && @payload_data != ""
-          JWT.decode(jwt_data, compat_public_key, true, { algorithm: @header_data["alg"] })
+          verify_jws!(jwt_data, compat_public_key, signature)
         else
           digest = digest_from_alg(@header_data["alg"])
           alg = @header_data["alg"].downcase
 
           sig = if alg.start_with?("es")
                   ecdsa_sig_to_der(signature)
-                elsif alg.start_with?("rs") || alg == "eddsa"
+                elsif alg.start_with?("rs") || alg == "eddsa" ||
+                      pqc_signature_algorithm?(@header_data["alg"])
                   Base64.urlsafe_decode64(signature)
                 end
 
@@ -64,6 +68,50 @@ module Bullion
       # rubocop:enable Metrics/MethodLength
       # rubocop:enable Metrics/PerceivedComplexity
       # rubocop:enable Metrics/CyclomaticComplexity
+
+      # An RFC 9964 AKP JWK requires an "alg" member, and a JWS must not
+      # claim a different algorithm than the key it is verified with. The
+      # key parser reports missing or unknown algorithms itself, so only
+      # disagreeing, present algorithms are rejected here.
+      def validate_account_key_algorithm!(key_data)
+        return unless key_data.is_a?(Hash) && key_data["kty"] == "AKP"
+        return unless key_data["alg"].is_a?(String)
+        return if key_data["alg"] == @header_data["alg"]
+
+        raise Bullion::Acme::Errors::BadPublicKey,
+              "JWS alg #{@header_data["alg"].inspect} does not match the account key " \
+              "alg #{key_data["alg"].inspect}"
+      end
+
+      # Verifies a JWS that carries a payload. The jwt gem implements the
+      # classical JOSE algorithms only, so AKP algorithms (ML-DSA and
+      # SLH-DSA) are verified directly with OpenSSL: the JWS signature is raw
+      # (not DER) and the algorithms take no separate digest.
+      def verify_jws!(jwt_data, public_key, signature)
+        alg = @header_data["alg"]
+        unless pqc_signature_algorithm?(alg)
+          return JWT.decode(jwt_data, public_key, true, { algorithm: alg })
+        end
+
+        signing_input = "#{@json_body[:protected]}.#{@json_body[:payload]}"
+        raw_signature = decode_jws_signature(signature)
+        validated = verify_pqc_signature(public_key, alg, raw_signature, signing_input)
+
+        raise Bullion::Acme::Errors::Malformed, "JWS signature verification failed" unless validated
+      end
+
+      def decode_jws_signature(signature)
+        Base64.urlsafe_decode64(signature)
+      rescue ArgumentError
+        raise Bullion::Acme::Errors::Malformed, "JWS signature is not valid base64url"
+      end
+
+      def verify_pqc_signature(public_key, alg, signature, signing_input)
+        public_key.verify(nil, signature, signing_input)
+      rescue OpenSSL::PKey::PKeyError, ArgumentError => e
+        raise Bullion::Acme::Errors::BadPublicKey,
+              "Unable to verify the #{alg} JWS signature: #{e.message}"
+      end
 
       def extract_header_data
         JSON.parse(Base64.decode64(@json_body[:protected]))

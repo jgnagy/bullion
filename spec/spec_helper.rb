@@ -125,6 +125,35 @@ module BullionTest
       acme_base64(signature)
     end
 
+    # RFC 9964 AKP (ML-DSA / SLH-DSA) account key helpers
+
+    def pqc_key(algorithm = "ML-DSA-65")
+      OpenSSL::PKey.generate_key(algorithm)
+    end
+
+    # The repository supports an OpenSSL wider range than the one that
+    # provides PQC algorithms. Specs use this to skip with a clear message
+    # instead of failing on a runtime that cannot create the key at all.
+    def pqc_key_available?(algorithm)
+      pqc_key(algorithm)
+      true
+    rescue OpenSSL::PKey::PKeyError, NoMethodError, ArgumentError
+      false
+    end
+
+    def pqc_public_key_hash(key, algorithm)
+      raw_public_key = OpenSSL::ASN1.decode(key.public_to_der).value[1].value
+      {
+        "kty" => "AKP",
+        "alg" => algorithm,
+        "pub" => acme_base64(raw_public_key)
+      }
+    end
+
+    def pqc_acme_sign(key, content)
+      acme_base64(key.sign(nil, content))
+    end
+
     def eddsa_csr(domains: ["test.example.com"], key: nil)
       key ||= eddsa_key
       csr = OpenSSL::X509::Request.new

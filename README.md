@@ -208,6 +208,34 @@ demo and test tasks work out of the box; it logs a warning whenever it does so.
 That fallback is never used when `RACK_ENV` is `production` — or when `RACK_ENV` is
 unset, which is treated as a production-like environment.
 
+### Post-quantum account keys
+
+Bullion accepts [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) `AKP`
+("Algorithm Key Pair") JWKs as ACME account keys. The signature algorithms
+supported for account authentication are:
+
+| JOSE `alg` | Standard |
+| --- | --- |
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | FIPS 204 |
+| `SLH-DSA-SHA2-128s/f`, `SLH-DSA-SHA2-192s/f`, `SLH-DSA-SHA2-256s/f` | FIPS 205 |
+| `SLH-DSA-SHAKE-128s/f`, `SLH-DSA-SHAKE-192s/f`, `SLH-DSA-SHAKE-256s/f` | FIPS 205 |
+
+An AKP JWK carries the raw public key in the base64url `pub` member (never
+ASN.1 DER). The `alg` member is required by RFC 9964 and tells Bullion which
+SubjectPublicKeyInfo algorithm to build before verifying the account JWS with
+OpenSSL. RSA, EC, and Ed25519 account keys keep their existing behaviour.
+
+ML-KEM (`ML-KEM-512`, `ML-KEM-768`, `ML-KEM-1024`) is a key-encapsulation
+mechanism and cannot sign a JWS, so Bullion rejects it as an account key with
+a `badPublicKey` problem response.
+
+**Runtime requirement:** PQC account keys need an OpenSSL library that
+provides the ML-DSA and SLH-DSA algorithms, i.e. OpenSSL **3.5.0 or newer**,
+together with the openssl gem range Bullion already requires
+(`>= 3.0, < 5.0`). On an older OpenSSL the request is rejected with a clear
+`badPublicKey` problem document rather than a server error; classical account
+keys are unaffected.
+
 ### Integrating
 
 Any client that speaks the [ACMEv2](https://tools.ietf.org/html/rfc8555) protocol can be pointed at `/acme/directory` and everything else can be auto-discovered.

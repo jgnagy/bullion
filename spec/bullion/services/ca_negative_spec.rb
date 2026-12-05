@@ -96,7 +96,7 @@ RSpec.describe Bullion::Services::CA do
     [order, challenge]
   end
 
-  def build_cert_csr(domain, key)
+  def build_cert_csr(domain, key, signing_key: key)
     cert_req = OpenSSL::X509::Request.new
     cert_req.version = 0
     cert_req.subject = OpenSSL::X509::Name.new(
@@ -109,8 +109,8 @@ RSpec.describe Bullion::Services::CA do
     attr_set = OpenSSL::ASN1::Set([OpenSSL::ASN1::Sequence(exts)])
     cert_req.add_attribute(OpenSSL::X509::Attribute.new("extReq", attr_set))
 
-    digest = key.is_a?(OpenSSL::PKey::EC) ? OpenSSL::Digest.new("SHA256") : nil
-    cert_req.sign(key, digest)
+    digest = signing_key.is_a?(OpenSSL::PKey::EC) ? OpenSSL::Digest.new("SHA256") : nil
+    cert_req.sign(signing_key, digest)
     cert_req
   end
 
@@ -652,6 +652,36 @@ RSpec.describe Bullion::Services::CA do
       parsed_body = JSON.parse(last_response.body)
       expect(parsed_body["type"]).to \
         eq("urn:ietf:params:acme:error:badCSR")
+    end
+
+    it "rejects finalization with an ML-KEM subject key in the CSR" do
+      register_account
+      kid = last_response.headers["Location"]
+
+      submit_order(key: account_key, kid:, identifiers: [{ "type" => "dns",
+                                                           "value" => "good.test.domain" }])
+      expect(last_response).to be_created
+      finalize_url = JSON.parse(last_response.body)["finalize"]
+      order_id = finalize_url.match(%r{/orders/(\d+)/finalize})[1].to_i
+
+      order, = verify_challenge(kid:, order_id:)
+      expect(order.status).to eq("ready")
+
+      # ML-KEM cannot sign, so this request carries an ML-DSA signature over
+      # an ML-KEM subject key. It must be refused rather than crashing in
+      # OpenSSL's request verifier.
+      kem_key = OpenSSL::PKey.generate_key("ML-KEM-768")
+      signing_key = OpenSSL::PKey.generate_key("ML-DSA-65")
+      csr = build_cert_csr("good.test.domain", kem_key, signing_key:)
+
+      finalize_order(kid:, order_id: order.id, csr:)
+
+      expect(last_response.status).to eq(400)
+      expect(last_response.headers["Content-Type"]).to eq("application/problem+json")
+
+      parsed_body = JSON.parse(last_response.body)
+      expect(parsed_body["type"]).to eq("urn:ietf:params:acme:error:badCSR")
+      expect(parsed_body["detail"]).to match(/ML-KEM-768.*cannot sign/)
     end
 
     it "rejects finalization with a CSR carrying an extra identifier" do

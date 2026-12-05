@@ -32,6 +32,15 @@ module Bullion
         def acme_type = "badCSR"
       end
 
+      # ACME exception for CSRs whose subject key cannot sign a request.
+      # ML-KEM (and other encryption-only key types) cannot produce a
+      # self-signed PKCS#10 request, so the CSR is unacceptable. It remains a
+      # badCSR, distinguished so the finalize endpoint can explain the
+      # unsupported key instead of reporting generic CSR validation failure.
+      class UnsupportedCsrKey < BadCsr
+        def acme_type = "badCSR"
+      end
+
       # ACME exception for bad Nonces
       class BadNonce < Bullion::Acme::Error
         def acme_type = "badNonce"

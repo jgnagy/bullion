@@ -6,7 +6,7 @@ Guidelines for AI agents and automated tools working in this repository.
 
 Bullion is a Ruby gem implementing an [ACMEv2](https://tools.ietf.org/html/rfc8555)-compatible Certificate Authority. It runs as a web service (Sinatra + [Puma](https://puma.io/)) and uses ActiveRecord for persistence.
 
-- **Language**: Ruby 3.4
+- **Language**: Ruby 4.0
 - **Framework**: Sinatra, Puma (Rack-based)
 - **ORM**: ActiveRecord (SQLite3 or [Trilogy](https://github.com/trilogy-libraries/trilogy) for MySQL/MariaDB)
 - **Testing**: RSpec
@@ -39,7 +39,7 @@ Integration tests run separately: `bundle exec rake integration_testing`
 - **Conventional Commits** — `feat:`, `fix:`, `docs:`, `refactor:`, `test:`, `chore:`. Release-please generates changelogs from commit messages, so this is functional, not cosmetic.
 - **Double-quoted strings** — Enforced by `.rubocop.yml` (`Style/StringLiterals`).
 - **100-character line length** — Enforced by RuboCop (`Layout/LineLength`).
-- **Ruby 3.4 target** — Use modern Ruby syntax; don't add compatibility shims for older versions.
+- **Ruby 4.0 target** — Use modern Ruby syntax; don't add compatibility shims for older versions.
 
 ## Workflow
 

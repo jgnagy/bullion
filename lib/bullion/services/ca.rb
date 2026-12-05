@@ -275,6 +275,9 @@ module Bullion
         order.save
 
         order_data(order).to_json
+      rescue Bullion::Acme::Errors::UnsupportedCsrKey => e
+        content_type "application/problem+json"
+        halt 400, { type: e.acme_error, detail: e.message }.to_json
       rescue Bullion::Acme::Error => e
         content_type "application/problem+json"
         halt 422, { type: e.acme_error, detail: e.message }.to_json

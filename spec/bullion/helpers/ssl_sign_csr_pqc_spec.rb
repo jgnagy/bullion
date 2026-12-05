@@ -29,6 +29,12 @@ RSpec.describe(Bullion::Helpers::Ssl) do
 
   let(:leaf_key) { OpenSSL::PKey::RSA.new(2048) }
 
+  let(:csr_digest) do
+    if leaf_key.is_a?(OpenSSL::PKey::RSA) || leaf_key.is_a?(OpenSSL::PKey::EC)
+      OpenSSL::Digest.new("SHA256")
+    end
+  end
+
   let(:csr) do
     csr = OpenSSL::X509::Request.new
     csr.version = 0
@@ -40,7 +46,7 @@ RSpec.describe(Bullion::Helpers::Ssl) do
     exts = [factory.create_extension("subjectAltName", "DNS:pqc-ca.test.domain")]
     attr_set = OpenSSL::ASN1::Set([OpenSSL::ASN1::Sequence(exts)])
     csr.add_attribute(OpenSSL::X509::Attribute.new("extReq", attr_set))
-    csr.sign(leaf_key, OpenSSL::Digest.new("SHA256"))
+    csr.sign(leaf_key, csr_digest)
     csr
   end
 
@@ -81,6 +87,20 @@ RSpec.describe(Bullion::Helpers::Ssl) do
       cert = result.first
 
       expect(cert).to be_an(OpenSSL::X509::Certificate)
+      expect(cert.verify(ca_key)).to be(true)
+    end
+  end
+
+  context "with an ML-DSA leaf key" do
+    let(:ca_key) { OpenSSL::PKey::RSA.new(2048) }
+    let(:leaf_key) { OpenSSL::PKey.generate_key("ML-DSA-65") }
+
+    it "issues a certificate carrying the PQC leaf public key" do
+      result = signer.sign_csr(csr, "pqc_leaf_test")
+      cert = result.first
+
+      expect(cert).to be_an(OpenSSL::X509::Certificate)
+      expect(cert.public_key.raw_public_key).to eq(leaf_key.raw_public_key)
       expect(cert.verify(ca_key)).to be(true)
     end
   end

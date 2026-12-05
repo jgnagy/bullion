@@ -5,7 +5,7 @@ RSpec.describe Bullion::Services::CA do
     @acme_client_key ||= OpenSSL::PKey::RSA.new(4096)
     @acme_client = Acme::Client.new(
       private_key: @acme_client_key,
-      directory: "http://localhost:9292/acme/directory"
+      directory: integration_acme_url("/directory")
     )
     @acme_account = @acme_client.new_account(
       contact: "mailto:info@example.com",
@@ -20,11 +20,11 @@ RSpec.describe Bullion::Services::CA do
   let(:expected_directory) do
     {
       meta: nil,
-      new_nonce: URI("http://localhost:9292/acme/nonces"),
-      new_account: URI("http://localhost:9292/acme/accounts"),
-      new_order: URI("http://localhost:9292/acme/orders"),
-      revoke_certificate: URI("http://localhost:9292/acme/revokecert"),
-      key_change: URI("http://localhost:9292/acme/keychanges")
+      new_nonce: URI(integration_acme_url("/nonces")),
+      new_account: URI(integration_acme_url("/accounts")),
+      new_order: URI(integration_acme_url("/orders")),
+      revoke_certificate: URI(integration_acme_url("/revokecert")),
+      key_change: URI(integration_acme_url("/keychanges"))
     }
   end
 
@@ -37,7 +37,9 @@ RSpec.describe Bullion::Services::CA do
   it "allows new client registrations" do
     expect(@acme_account.kid).to be_a(String)
     expect(URI(@acme_account.kid)).to be_a(URI)
-    expect(URI(@acme_account.kid).path).to eq("/acme/accounts/1")
+    # Account ids depend on what earlier examples in the suite created, so
+    # assert the shape of the URL rather than a specific sequence number.
+    expect(URI(@acme_account.kid).path).to match(%r{\A/acme/accounts/\d+\z})
   end
 
   describe "valid requests" do

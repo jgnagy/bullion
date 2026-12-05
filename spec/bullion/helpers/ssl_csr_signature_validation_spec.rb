@@ -58,6 +58,21 @@ RSpec.describe(Bullion::Helpers::Ssl) do
 
       expect(verifier.csr_signature_valid?(slh_csr)).to be(true)
     end
+
+    it "rejects a tampered SLH-DSA signature" do
+      slh_key = OpenSSL::PKey.generate_key("SLH-DSA-SHA2-128s")
+      slh_csr = build_csr(slh_key)
+
+      expect(verifier.csr_signature_valid?(tampered(slh_csr))).to be(false)
+    end
+
+    it "rejects a signature from a different PQC family" do
+      slh_signing_key = OpenSSL::PKey.generate_key("SLH-DSA-SHA2-128s")
+      mismatched = build_csr(key, signing_key: slh_signing_key)
+
+      expect { verifier.csr_signature_valid?(mismatched) }
+        .to raise_error(Bullion::Acme::Errors::BadCsr, /does not match/)
+    end
   end
 
   context "with an ML-KEM subject key" do
@@ -112,6 +127,18 @@ RSpec.describe(Bullion::Helpers::Ssl) do
       csr = build_csr(key, digest: OpenSSL::Digest.new("SHA256"))
 
       expect(verifier.csr_signature_valid?(tampered(csr))).to be(false)
+    end
+
+    it "reports an unverifiable classical signature accurately" do
+      key = OpenSSL::PKey::RSA.new(2048)
+      pqc_signing_key = OpenSSL::PKey.generate_key("ML-DSA-65")
+      csr = build_csr(key, signing_key: pqc_signing_key)
+
+      expect { verifier.csr_signature_valid?(csr) }
+        .to raise_error(Bullion::Acme::Errors::BadCsr) do |error|
+          expect(error.message).to include("Unable to verify")
+          expect(error.message).not_to include("cannot sign")
+        end
     end
   end
 end

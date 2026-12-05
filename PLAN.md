@@ -52,21 +52,23 @@ at the ASN.1 level, then choose one of three paths:
      verification is today.
 
 3. **Non-signing keys (ML-KEM and any other key that cannot sign)** are
-   rejected before verification. Detection uses the ML-KEM OIDs and a
-   rescue around the classical path for OpenSSL's "wrong public key type"
-   error, so an unexpected non-signing key type also gets a clear client
-   error instead of a 500. The helper raises a new
-   `Bullion::Acme::Errors::UnsupportedCsrKey` (a `BadCsr` subclass, so the
-   ACME problem type stays `badCSR`) with a detail explaining that the
-   subject key cannot sign the request and that a signature-capable key is
-   required. The finalize route maps that error to a **400**
-   `application/problem+json` response. Classical CSR failures keep their
-   existing status codes.
+   rejected before verification. Detection uses the ML-KEM and XDH OIDs;
+   the helper raises a new `Bullion::Acme::Errors::UnsupportedCsrKey` (a
+   `BadCsr` subclass, so the ACME problem type stays `badCSR`) with a detail
+   explaining that the subject key cannot sign the request and that a
+   signature-capable key is required. The finalize route maps that error to
+   a **400** `application/problem+json` response. If OpenSSL cannot use a
+   classical subject key to verify the request at all (for example an RSA
+   key paired with a PQC signature algorithm), the helper fails closed with
+   a plain `BadCsr` carrying an accurate detail; ordinary classical CSR
+   failures keep their existing 422 status.
 
 The ASN.1-level check is deliberately limited to PQC subject keys. It is
 the only way to validate those requests across the supported OpenSSL range
-without weakening the check, and it leaves the established classical path
-byte-for-byte behaviourally unchanged.
+without weakening the check, and it leaves the established classical
+success and ordinary failure paths unchanged. A classical key/algorithm
+combination that OpenSSL cannot verify now fails closed as a bad CSR
+instead of escaping as a 500.
 
 ## Algorithm OIDs
 

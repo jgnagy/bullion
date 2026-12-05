@@ -351,9 +351,11 @@ module Bullion
       def classical_csr_signature_valid?(csr, key_oid)
         csr.verify(csr.public_key)
       rescue OpenSSL::X509::RequestError, OpenSSL::PKey::PKeyError
-        # A subject key OpenSSL cannot use to verify a request cannot be
-        # used to self-sign it either. Fail closed with a client error.
-        raise unsupported_csr_key_error(key_oid)
+        # OpenSSL could not use this subject key to verify the request. That
+        # is not evidence that the key cannot sign, so keep the error
+        # accurate: this is an unacceptable CSR, not an unsupported key.
+        raise Bullion::Acme::Errors::BadCsr,
+              "Unable to verify the CSR signature with the subject key (OID #{key_oid})"
       end
 
       def csr_asn1_sequence(csr)

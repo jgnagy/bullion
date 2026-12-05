@@ -927,6 +927,23 @@ RSpec.describe Bullion::Services::CA do
         expect(last_response).to be_ok
         expect(JSON.parse(last_response.body)["status"]).to eq("valid")
       end
+
+      it "finalizes with a valid ML-DSA-65 leaf CSR" do
+        register_account
+        kid = last_response.headers["Location"]
+        order, = ready_order(kid:)
+
+        leaf_key = OpenSSL::PKey.generate_key("ML-DSA-65")
+        csr = build_cert_csr(domain, leaf_key)
+        finalize_order(kid:, order_id: order.id, csr:)
+
+        expect(last_response).to be_ok
+        expect(JSON.parse(last_response.body)["status"]).to eq("valid")
+
+        issued = OpenSSL::X509::Certificate.new(order.reload.certificate.data)
+        expect(issued.public_key.raw_public_key).to eq(leaf_key.raw_public_key)
+        expect(issued.verify(Bullion.ca_key)).to be(true)
+      end
     end
   end
 end

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.12.3](https://github.com/jgnagy/bullion/compare/bullion/v0.12.2...bullion/v0.12.3) (2026-12-05)
+
+
+### Bug Fixes
+
+* run puma directly in the docker entrypoint ([4c5995f](https://github.com/jgnagy/bullion/commit/4c5995fe062b3fd5843faddbe93d030d90833ca2))
+* run puma directly in the docker entrypoint ([ff0d043](https://github.com/jgnagy/bullion/commit/ff0d0439a5b7958247ae6724f4345d4baed5908f))
+
 ## [0.12.2](https://github.com/jgnagy/bullion/compare/bullion/v0.12.1...bullion/v0.12.2) (2026-12-03)
 
 

@@ -40,6 +40,8 @@ openssl req -x509 -new -key tls.key -sha256 -days 1825 \
 
 For production, you'll typically want an intermediate CA signed by your organization's root CA. Provide the intermediate certificate and its private key to Bullion, and include the root CA certificate in `tls.crt` so clients receive the full chain.
 
+Leaf certificate keys do not have to use the CA key's algorithm. CSRs may carry RSA, ECDSA, Ed25519, ML-DSA, or SLH-DSA subject keys, and Bullion verifies the CSR's self-signature before issuing a certificate. ML-DSA and SLH-DSA signatures are checked directly against the PKCS#10 `CertificationRequestInfo` so validation works across the supported OpenSSL versions. ML-KEM is encryption-only and cannot sign a CSR: a request whose subject key is ML-KEM is refused with a `badCSR` problem response instead of being accepted or reported as a server error.
+
 ### Running with Docker
 
 The quickest way to run Bullion is with the official Docker image:

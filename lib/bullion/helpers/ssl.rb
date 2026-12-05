@@ -5,6 +5,53 @@ module Bullion
     # SSL-related helper methods
     # rubocop:disable-next Metrics/ModuleLength
     module Ssl
+      # NIST post-quantum signature algorithm OIDs. ML-DSA and SLH-DSA are
+      # signature-capable and can produce a self-signed PKCS#10 request.
+      ML_DSA_OIDS = %w[
+        2.16.840.1.101.3.4.3.17
+        2.16.840.1.101.3.4.3.18
+        2.16.840.1.101.3.4.3.19
+      ].freeze
+
+      SLH_DSA_OIDS = %w[
+        2.16.840.1.101.3.4.3.20
+        2.16.840.1.101.3.4.3.21
+        2.16.840.1.101.3.4.3.22
+        2.16.840.1.101.3.4.3.23
+        2.16.840.1.101.3.4.3.24
+        2.16.840.1.101.3.4.3.25
+        2.16.840.1.101.3.4.3.26
+        2.16.840.1.101.3.4.3.27
+        2.16.840.1.101.3.4.3.28
+        2.16.840.1.101.3.4.3.29
+        2.16.840.1.101.3.4.3.30
+        2.16.840.1.101.3.4.3.31
+      ].freeze
+
+      PQC_SIGNATURE_OIDS = (ML_DSA_OIDS + SLH_DSA_OIDS).freeze
+
+      # ML-KEM is a key-encapsulation mechanism: it has no signing
+      # operation, so a CSR carrying an ML-KEM subject key can never be
+      # self-signed. X25519 and X448 are key-agreement-only for the same
+      # reason.
+      ML_KEM_OIDS = %w[
+        2.16.840.1.101.3.4.4.1
+        2.16.840.1.101.3.4.4.2
+        2.16.840.1.101.3.4.4.3
+      ].freeze
+
+      XDH_OIDS = %w[1.3.101.110 1.3.101.111].freeze
+
+      NON_SIGNING_KEY_OIDS = (ML_KEM_OIDS + XDH_OIDS).freeze
+
+      NON_SIGNING_KEY_NAMES = {
+        "2.16.840.1.101.3.4.4.1" => "ML-KEM-512",
+        "2.16.840.1.101.3.4.4.2" => "ML-KEM-768",
+        "2.16.840.1.101.3.4.4.3" => "ML-KEM-1024",
+        "1.3.101.110" => "X25519",
+        "1.3.101.111" => "X448"
+      }.freeze
+
       # Converts the incoming key data to an OpenSSL public key usable to verify JWT signatures
       def openssl_compat(key_data)
         # An OpenSSL key (e.g. a certificate's public key) is already usable;
@@ -239,6 +286,95 @@ module Bullion
         csr_attrs = extract_csr_attrs(csr)
         csr_sans = extract_csr_sans(csr_attrs)
         extract_csr_domains(csr_sans)
+      end
+
+      # Verifies the self-signature on a PKCS#10 request.
+      #
+      # Classical keys keep using OpenSSL's request verification. ML-DSA and
+      # SLH-DSA requests are checked against the signed
+      # CertificationRequestInfo bytes because X509_REQ_verify support for
+      # provider-only keys varies across supported OpenSSL versions. Keys
+      # that cannot sign (notably ML-KEM) cannot produce a self-signed
+      # request at all and are rejected with an explanatory error.
+      def csr_signature_valid?(csr)
+        key_oid = csr_subject_key_oid(csr)
+
+        if PQC_SIGNATURE_OIDS.include?(key_oid)
+          pqc_csr_signature_valid?(csr, key_oid)
+        elsif NON_SIGNING_KEY_OIDS.include?(key_oid)
+          raise unsupported_csr_key_error(key_oid)
+        else
+          classical_csr_signature_valid?(csr, key_oid)
+        end
+      end
+
+      # Extracts the subject public key algorithm OID from the CSR's
+      # SubjectPublicKeyInfo.
+      def csr_subject_key_oid(csr)
+        csr_asn1_sequence(csr).value[0].value[2].value[0].value[0].oid
+      rescue NoMethodError, OpenSSL::ASN1::ASN1Error
+        raise Bullion::Acme::Errors::BadCsr, "Unable to read the CSR subject key algorithm"
+      end
+
+      # Verifies a PQC CSR by reconstructing the CertificationRequestInfo
+      # (the first child of the PKCS#10 SEQUENCE, and the bytes the
+      # signature covers) and checking it directly against the subject
+      # public key. ML-DSA and SLH-DSA are pure signature schemes, so no
+      # digest is supplied.
+      def pqc_csr_signature_valid?(csr, key_oid)
+        request = csr_asn1_sequence(csr)
+        cri, signature_algorithm, signature = request.value
+        subject_algorithm = cri.value[2].value[0]
+
+        unless signature.is_a?(OpenSSL::ASN1::BitString) &&
+               algorithm_identifier_for?(subject_algorithm, key_oid) &&
+               algorithm_identifier_for?(signature_algorithm, key_oid)
+          raise Bullion::Acme::Errors::BadCsr,
+                "CSR signature algorithm does not match its subject key"
+        end
+
+        csr.public_key.verify(nil, signature.value, cri.to_der)
+      rescue OpenSSL::PKey::PKeyError, OpenSSL::X509::RequestError
+        false
+      end
+
+      # A PQC AlgorithmIdentifier must contain only the OID for the same
+      # parameter set as the subject key. This rejects a CSR that carries an
+      # ML-DSA key with an SLH-DSA signature, or a different parameter set.
+      def algorithm_identifier_for?(algorithm, oid)
+        algorithm.is_a?(OpenSSL::ASN1::Sequence) &&
+          algorithm.value.size == 1 &&
+          algorithm.value.first.is_a?(OpenSSL::ASN1::ObjectId) &&
+          algorithm.value.first.oid == oid
+      end
+
+      def classical_csr_signature_valid?(csr, key_oid)
+        csr.verify(csr.public_key)
+      rescue OpenSSL::X509::RequestError, OpenSSL::PKey::PKeyError
+        # A subject key OpenSSL cannot use to verify a request cannot be
+        # used to self-sign it either. Fail closed with a client error.
+        raise unsupported_csr_key_error(key_oid)
+      end
+
+      def csr_asn1_sequence(csr)
+        sequence = OpenSSL::ASN1.decode(csr.to_der)
+
+        unless sequence.is_a?(OpenSSL::ASN1::Sequence) && sequence.value.size == 3
+          raise Bullion::Acme::Errors::BadCsr, "Malformed CSR structure"
+        end
+
+        sequence
+      rescue OpenSSL::X509::RequestError, OpenSSL::ASN1::ASN1Error
+        raise Bullion::Acme::Errors::BadCsr, "Unable to decode the CSR"
+      end
+
+      def unsupported_csr_key_error(key_oid)
+        name = NON_SIGNING_KEY_NAMES.fetch(key_oid, "algorithm #{key_oid}")
+
+        Bullion::Acme::Errors::UnsupportedCsrKey.new(
+          "CSR subject key uses #{name}, which cannot sign a CSR; " \
+          "a signature-capable key is required"
+        )
       end
 
       def build_valid_alt_names(csr)

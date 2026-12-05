@@ -88,13 +88,15 @@ byte-for-byte behaviourally unchanged.
 
 ## Tests
 
-Add `spec/bullion/helpers/csr_signature_validation_spec.rb` using real
+Add `spec/bullion/helpers/ssl_csr_signature_validation_spec.rb` using real
 OpenSSL keys (no mocks):
 
 - a valid ML-DSA-65 self-signed CSR verifies;
+- a valid SLH-DSA self-signed CSR verifies;
 - a tampered ML-DSA-65 signature fails;
 - a CSR whose signature algorithm does not match its PQC subject key fails;
 - an ML-KEM CSR is rejected with the explanatory unsupported-key error;
+- an X25519 CSR is rejected the same way;
 - RSA, EC, and Ed25519 CSRs still verify.
 
 Add a finalize endpoint example to the existing CA request spec for the

@@ -249,8 +249,11 @@ module Bullion
         csr_domains = extract_csr_domains(csr_sans)
         csr_cn = cn_from_csr(csr) || csr_domains.first
 
-        # Make sure the CSR has a valid public key
-        raise Bullion::Acme::Errors::BadCsr unless csr.verify(csr.public_key)
+        # Make sure the CSR has a valid public key and self-signature.
+        # Post-quantum subject keys are verified at the ASN.1 level (see
+        # Helpers::Ssl#csr_signature_valid?); encryption-only keys such as
+        # ML-KEM are rejected with an explanatory error.
+        raise Bullion::Acme::Errors::BadCsr unless csr_signature_valid?(csr)
 
         # The CA may only sign identifiers the order has proven control of:
         # the CSR's names must match the validated identifier set exactly, so

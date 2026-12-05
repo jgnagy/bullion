@@ -121,12 +121,13 @@ module Bullion
       # @see https://tools.ietf.org/html/rfc8555#section-7.3
       post "/accounts" do
         header_data = JSON.parse(Base64.decode64(@json_body[:protected]))
-        parse_acme_jwt(header_data["jwk"], validate_nonce: false)
+        jwk = public_jwk(header_data["jwk"])
+        parse_acme_jwt(jwk, validate_nonce: false)
 
         account_data_valid?(@payload_data)
 
         user = Models::Account.where(
-          public_key: header_data["jwk"]
+          public_key: jwk
         ).first
 
         if @payload_data["onlyReturnExisting"]
@@ -137,7 +138,7 @@ module Bullion
           end
         end
 
-        user ||= Models::Account.new(public_key: header_data["jwk"])
+        user ||= Models::Account.new(public_key: jwk)
         user.tos_agreed = true
         user.contacts = @payload_data["contact"]
         user.save

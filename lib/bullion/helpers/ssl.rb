@@ -117,6 +117,16 @@ module Bullion
         end
       end
 
+      # Returns the public portion of an account JWK. An RFC 9964 AKP private
+      # key carries its seed in "priv"; registration requests are public-key
+      # material, so never persist a supplied private member.
+      def public_jwk(key_data)
+        return key_data unless key_data.is_a?(Hash) && key_data["kty"] == "AKP"
+        return key_data unless key_data.key?("priv")
+
+        key_data.except("priv")
+      end
+
       # Whether the JOSE algorithm name is a signature-capable AKP algorithm
       # (ML-DSA or SLH-DSA) that Bullion can verify a JWS with.
       def pqc_signature_algorithm?(alg)

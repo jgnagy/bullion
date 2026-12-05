@@ -22,6 +22,19 @@ RSpec.describe Bullion::Services::CA do
     }.to_json
   end
 
+  def create_account(public_key)
+    Bullion::Models::Account.create!(
+      tos_agreed: true,
+      contacts: ["mailto:#{account_email}"],
+      public_key:
+    )
+  end
+
+  def fresh_nonce
+    get "/nonces"
+    last_response.headers["Replay-Nonce"]
+  end
+
   shared_examples "a usable PQC account key" do |pqc_algorithm|
     let(:algorithm) { pqc_algorithm }
     let(:account_key) { pqc_key(pqc_algorithm) }
@@ -116,6 +129,108 @@ RSpec.describe Bullion::Services::CA do
       expect(parsed_body["type"]).to eq("urn:ietf:params:acme:error:badPublicKey")
       expect(parsed_body["detail"]).to include("does not match")
     end
+
+    it "rejects a JWS without an alg header" do
+      protected_header = { typ: "JWT", jwk: account_jwk }.to_json
+      encoded_payload = acme_base64({ contact: ["mailto:#{account_email}"] }.to_json)
+
+      body = {
+        protected: acme_base64(protected_header),
+        payload: encoded_payload,
+        signature: acme_base64("dummy signature")
+      }.to_json
+
+      post "/accounts", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["type"]).to eq(
+        "urn:ietf:params:acme:error:malformed"
+      )
+    end
+
+    it "rejects a JWS whose signature is not base64url" do
+      protected_header = {
+        typ: "JWT",
+        alg: algorithm,
+        jwk: account_jwk
+      }.to_json
+      encoded_payload = acme_base64({ contact: ["mailto:#{account_email}"] }.to_json)
+
+      body = {
+        protected: acme_base64(protected_header),
+        payload: encoded_payload,
+        signature: "!!!not-base64!!!"
+      }.to_json
+
+      post "/accounts", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["type"]).to eq(
+        "urn:ietf:params:acme:error:malformed"
+      )
+    end
+
+    it "rejects a kid-authenticated empty-payload JWS signed by a different key" do
+      account = create_account(account_jwk)
+      nonce = fresh_nonce
+      other_key = pqc_key(pqc_algorithm)
+      body = pqc_jws_body(
+        key: other_key,
+        algorithm:,
+        payload: nil,
+        protected_extra: {
+          kid: "http://example.org/accounts/#{account.id}",
+          nonce:,
+          url: "/orders/1"
+        }
+      )
+
+      post "/orders/1", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      expect(JSON.parse(last_response.body)["type"]).to eq(
+        "urn:ietf:params:acme:error:malformed"
+      )
+    end
+
+    it "rejects a kid request whose header algorithm disagrees with the stored JWK" do
+      account = create_account(account_jwk)
+      nonce = fresh_nonce
+      body = pqc_jws_body(
+        key: account_key,
+        algorithm: "ML-DSA-44",
+        payload: nil,
+        protected_extra: {
+          kid: "http://example.org/accounts/#{account.id}",
+          nonce:,
+          url: "/orders/1"
+        }
+      )
+
+      post "/orders/1", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      parsed_body = JSON.parse(last_response.body)
+      expect(parsed_body["type"]).to eq("urn:ietf:params:acme:error:badPublicKey")
+      expect(parsed_body["detail"]).to include("does not match")
+    end
+
+    it "does not persist an AKP priv member supplied at registration" do
+      jwk_with_priv = account_jwk.merge("priv" => acme_base64("p" * 32))
+      body = pqc_jws_body(
+        key: account_key,
+        algorithm:,
+        payload: { contact: ["mailto:#{account_email}"] },
+        protected_extra: { jwk: jwk_with_priv }
+      )
+
+      post "/accounts", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response).to be_created
+      account = Bullion::Models::Account.where(public_key: account_jwk).first
+      expect(account).to be_present
+      expect(account.public_key).not_to have_key("priv")
+    end
   end
 
   describe "with an ML-DSA account key" do
@@ -124,6 +239,35 @@ RSpec.describe Bullion::Services::CA do
 
   describe "with an SLH-DSA account key" do
     it_behaves_like "a usable PQC account key", "SLH-DSA-SHA2-128s"
+  end
+
+  describe "with a classical account key and a PQC header algorithm" do
+    it "returns a malformed problem instead of a server error" do
+      ec_key = ecdsa_key
+      account = create_account(ecdsa_public_key_hash(ec_key))
+      nonce = fresh_nonce
+      protected_header = {
+        typ: "JWT",
+        alg: "ML-DSA-65",
+        kid: "http://example.org/accounts/#{account.id}",
+        nonce:,
+        url: "/orders/1"
+      }.to_json
+
+      body = {
+        protected: acme_base64(protected_header),
+        payload: "",
+        signature: acme_base64("not a PQC signature")
+      }.to_json
+
+      post "/orders/1", body, { "CONTENT_TYPE" => "application/jose+json" }
+
+      expect(last_response.status).to eq(400)
+      expect(last_response.headers["Content-Type"]).to eq("application/problem+json")
+      expect(JSON.parse(last_response.body)["type"]).to eq(
+        "urn:ietf:params:acme:error:malformed"
+      )
+    end
   end
 
   describe "with an ML-KEM account key" do

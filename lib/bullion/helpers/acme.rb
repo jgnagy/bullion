@@ -19,6 +19,10 @@ module Bullion
         @payload_data = extract_payload_data
         signature = @json_body[:signature]
 
+        unless @header_data["alg"].is_a?(String) && !@header_data["alg"].empty?
+          raise Bullion::Acme::Errors::Malformed, 'JWS protected header is missing "alg"'
+        end
+
         # check nonce
         if validate_nonce
           nonce = Models::Nonce.where(token: @header_data["nonce"]).first
@@ -49,18 +53,24 @@ module Bullion
           digest = digest_from_alg(@header_data["alg"])
           alg = @header_data["alg"].downcase
 
-          sig = if alg.start_with?("es")
-                  ecdsa_sig_to_der(signature)
-                elsif alg.start_with?("rs") || alg == "eddsa" ||
-                      pqc_signature_algorithm?(@header_data["alg"])
-                  Base64.urlsafe_decode64(signature)
-                end
+          validated = begin
+            sig = if alg.start_with?("es")
+                    ecdsa_sig_to_der(signature)
+                  elsif alg.start_with?("rs") || alg == "eddsa" ||
+                        pqc_signature_algorithm?(@header_data["alg"])
+                    Base64.urlsafe_decode64(signature)
+                  end
 
-          validated = compat_public_key.verify(
-            digest,
-            sig,
-            "#{@json_body[:protected]}."
-          )
+            compat_public_key.verify(
+              digest,
+              sig,
+              "#{@json_body[:protected]}."
+            )
+          rescue OpenSSL::PKey::PKeyError, TypeError, ArgumentError => e
+            raise Bullion::Acme::Errors::Malformed,
+                  "JWS signature verification failed: #{e.message}"
+          end
+
           raise Bullion::Acme::Errors::Malformed unless validated
         end
       end

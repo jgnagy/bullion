@@ -210,20 +210,25 @@ unset, which is treated as a production-like environment.
 
 ### Post-quantum account keys
 
-Bullion accepts [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964) `AKP`
-("Algorithm Key Pair") JWKs as ACME account keys. The signature algorithms
-supported for account authentication are:
+Bullion accepts `AKP` ("Algorithm Key Pair") JWKs as ACME account keys. The
+`AKP` key type, the base64url `pub` member, and the ML-DSA algorithms are
+specified in [RFC 9964](https://www.rfc-editor.org/rfc/rfc9964). SLH-DSA uses
+the same AKP serialization from the IETF
+[SLH-DSA for JOSE and COSE](https://datatracker.ietf.org/doc/draft-ietf-cose-sphincs-plus/)
+draft. The signature algorithms supported for account authentication are:
 
-| JOSE `alg` | Standard |
+| JOSE `alg` | Specification |
 | --- | --- |
-| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | FIPS 204 |
-| `SLH-DSA-SHA2-128s/f`, `SLH-DSA-SHA2-192s/f`, `SLH-DSA-SHA2-256s/f` | FIPS 205 |
-| `SLH-DSA-SHAKE-128s/f`, `SLH-DSA-SHAKE-192s/f`, `SLH-DSA-SHAKE-256s/f` | FIPS 205 |
+| `ML-DSA-44`, `ML-DSA-65`, `ML-DSA-87` | RFC 9964 / FIPS 204 |
+| `SLH-DSA-SHA2-128s/f`, `SLH-DSA-SHA2-192s/f`, `SLH-DSA-SHA2-256s/f` | SLH-DSA JOSE draft / FIPS 205 |
+| `SLH-DSA-SHAKE-128s/f`, `SLH-DSA-SHAKE-192s/f`, `SLH-DSA-SHAKE-256s/f` | SLH-DSA JOSE draft / FIPS 205 |
 
 An AKP JWK carries the raw public key in the base64url `pub` member (never
-ASN.1 DER). The `alg` member is required by RFC 9964 and tells Bullion which
+ASN.1 DER). The `alg` member is required and tells Bullion which
 SubjectPublicKeyInfo algorithm to build before verifying the account JWS with
-OpenSSL. RSA, EC, and Ed25519 account keys keep their existing behaviour.
+OpenSSL. Bullion stores only the public JWK; an AKP `priv` member sent with a
+registration request is ignored and never persisted. RSA, EC, and Ed25519
+account keys keep their existing behaviour.
 
 ML-KEM (`ML-KEM-512`, `ML-KEM-768`, `ML-KEM-1024`) is a key-encapsulation
 mechanism and cannot sign a JWS, so Bullion rejects it as an account key with

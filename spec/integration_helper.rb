@@ -36,6 +36,7 @@ module IntegrationBoot
   HOST = "127.0.0.1"
   TIMEOUT_SECONDS = 30
   RETRY_INTERVAL = 0.1
+  LOG_LINE_LIMIT = 200
 
   def wait!(port: IntegrationServer.port, timeout: TIMEOUT_SECONDS)
     deadline = monotonic_now + timeout
@@ -106,20 +107,29 @@ module IntegrationBoot
   def log_section
     return "No current Puma log: `rake demo` did not start a server." unless daemon_pid
 
-    tail = log_tail
-    return "Puma log #{puma_log_path} is missing or empty." unless tail
+    excerpt = log_excerpt
+    return "Puma log #{puma_log_path} is missing or empty." unless excerpt
 
-    "Puma log tail:\n#{tail}"
+    "Puma log:\n#{excerpt}"
   end
 
   def puma_log_path
     File.join(tmp_dir, "puma.log")
   end
 
-  def log_tail
+  # Boot crashes end with a backtrace, so a very short tail can hide the
+  # exception message that caused them. Keep enough of the log to retain the
+  # root cause while still bounding the output.
+  def log_excerpt
     return unless File.exist?(puma_log_path)
 
-    File.read(puma_log_path).lines.last(20).join
+    lines = File.readlines(puma_log_path, chomp: true)
+    return if lines.empty?
+
+    selected = lines.last(LOG_LINE_LIMIT)
+    omitted = lines.size - selected.size
+    prefix = omitted.positive? ? "(#{omitted} earlier lines omitted)\n" : ""
+    "#{prefix}#{selected.join("\n")}\n"
   end
 end
 

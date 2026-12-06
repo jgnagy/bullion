@@ -669,10 +669,10 @@ module Bullion
 
       # Signs without an explicit digest after OpenSSL rejected one for a key
       # class this helper did not recognize. Reports both failures when the
-      # key cannot sign at all.
+      # key cannot sign at all, whatever error the retry raises.
       def sign_without_digest(cert, key, original)
         cert.sign(key, nil)
-      rescue OpenSSL::X509::CertificateError => e
+      rescue StandardError => e
         raise signing_failure(original, e)
       end
 

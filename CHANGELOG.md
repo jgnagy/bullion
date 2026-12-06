@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.12.5](https://github.com/jgnagy/bullion/compare/bullion/v0.12.4...bullion/v0.12.5) (2026-12-06)
+
+
+### Features
+
+* right-size and make configurable the CA certificate signing digest ([49fc749](https://github.com/jgnagy/bullion/commit/49fc749e7a347ae0b8ea355eaf413c229ae421df))
+* select the CA certificate signing digest from the CA key ([a1ab794](https://github.com/jgnagy/bullion/commit/a1ab79465416e14a02fe300ae1bb3d26e476f330))
+
+
+### Bug Fixes
+
+* harden CA signing digest selection ([fe559d3](https://github.com/jgnagy/bullion/commit/fe559d35b2ad72eef0d801f137416e300f18ec7d))
+* keep the original signing error when the digest-less retry fails ([2c7c259](https://github.com/jgnagy/bullion/commit/2c7c2597f26f4b4e09f86779ef434be245b05a76))
+
 ## [0.12.4](https://github.com/jgnagy/bullion/compare/bullion/v0.12.3...bullion/v0.12.4) (2026-12-05)
 
 

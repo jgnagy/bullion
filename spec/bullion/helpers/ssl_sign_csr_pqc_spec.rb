@@ -64,7 +64,7 @@ RSpec.describe(Bullion::Helpers::Ssl) do
     begin
       Bullion.instance_variable_set(:@ca_key, ca_key)
       Bullion.instance_variable_set(:@ca_cert, ca_cert)
-    rescue OpenSSL::PKey::PKeyError, NoMethodError, ArgumentError
+    rescue OpenSSL::PKey::PKeyError
       # A runtime without the CA key's algorithm (ML-DSA and SLH-DSA need
       # OpenSSL 3.5+) cannot build the CA material; skip rather than error.
       skip "CA key algorithm unavailable in #{OpenSSL::OPENSSL_VERSION}"
@@ -126,6 +126,18 @@ RSpec.describe(Bullion::Helpers::Ssl) do
     end
   end
 
+  context "with an ECDSA CA key on a curve outside the explicit map" do
+    let(:ca_key) { OpenSSL::PKey::EC.generate("brainpoolP384r1") }
+
+    it "sizes the digest from the curve's group degree" do
+      result = signer.sign_csr(csr, "unmapped_curve_digest_test")
+      cert = result.first
+
+      expect(cert.signature_algorithm).to eq("ecdsa-with-SHA384")
+      expect(cert.verify(ca_key)).to be(true)
+    end
+  end
+
   context "with an RSA CA key" do
     let(:ca_key) { OpenSSL::PKey::RSA.new(2048) }
 
@@ -152,6 +164,38 @@ RSpec.describe(Bullion::Helpers::Ssl) do
     end
   end
 
+  context "with an explicit digest and a digest-less CA key" do
+    let(:ca_key) { OpenSSL::PKey.generate_key("ED25519") }
+
+    before { Bullion.config.ca.signing_digest = "sha256" }
+
+    it "refuses the digest instead of silently ignoring it" do
+      expect { signer.sign_csr(csr, "ed25519_explicit_digest_test") }.to(
+        raise_error(Bullion::ConfigError, /cannot be used with an Ed25519 CA key/)
+      )
+    end
+  end
+
+  context "with a DSA CA key" do
+    let(:ca_key) { OpenSSL::PKey::DSA.generate(2048) }
+
+    it "refuses the CA key under auto" do
+      expect { signer.sign_csr(csr, "dsa_digest_test") }.to(
+        raise_error(Bullion::ConfigError, /DSA CA key is not supported/)
+      )
+    end
+
+    context "with CA_SIGNING_DIGEST=none" do
+      before { Bullion.config.ca.signing_digest = "none" }
+
+      it "refuses the CA key as well" do
+        expect { signer.sign_csr(csr, "dsa_none_test") }.to(
+          raise_error(Bullion::ConfigError, /DSA CA key is not supported/)
+        )
+      end
+    end
+  end
+
   context "with CA_SIGNING_DIGEST=none" do
     before { Bullion.config.ca.signing_digest = "none" }
 
@@ -173,6 +217,37 @@ RSpec.describe(Bullion::Helpers::Ssl) do
           raise_error(Bullion::ConfigError, /requires a signing digest/)
         )
       end
+    end
+
+    context "with an Ed25519 CA key" do
+      let(:ca_key) { OpenSSL::PKey.generate_key("ED25519") }
+
+      it "signs without a digest" do
+        result = signer.sign_csr(csr, "none_ed25519_test")
+        cert = result.first
+
+        expect(cert.signature_algorithm).to eq("ED25519")
+        expect(cert.verify(ca_key)).to be(true)
+      end
+    end
+  end
+
+  context "when signing fails even without a digest" do
+    let(:ca_key) { OpenSSL::PKey::RSA.new(2048) }
+
+    before { Bullion.config.ca.signing_digest = "sha256" }
+
+    it "surfaces both the original and the retry error" do
+      cert = OpenSSL::X509::Certificate.new
+      allow(cert).to receive(:sign) do |_key, digest|
+        raise OpenSSL::X509::CertificateError, "invalid digest" if digest
+
+        raise OpenSSL::X509::CertificateError, "signing unavailable"
+      end
+
+      expect { signer.sign_certificate(cert) }.to(
+        raise_error(Bullion::Error, /invalid digest.*signing unavailable/m)
+      )
     end
   end
 end

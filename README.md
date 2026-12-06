@@ -223,14 +223,18 @@ each key signs with a digest sized for its strength:
 | ECDSA P-521 (`secp521r1`) | SHA-512 |
 | Ed25519, Ed448, ML-DSA, SLH-DSA | none — these algorithms take no digest |
 
-An ECDSA key on a curve outside P-256/P-384/P-521 is signed without an explicit
-digest, and OpenSSL then applies its own default.
+An ECDSA key on a curve outside P-256/P-384/P-521 signs with a digest sized to
+the curve's group degree: SHA-256 up to 256 bits, SHA-384 up to 384 bits, and
+SHA-512 above that.
 
 Setting the variable to `sha256`, `sha384`, `sha512`, or `none` (case-insensitive)
 overrides the automatic selection: `sha512`, for example, makes a P-384 CA sign
-with `ecdsa-with-SHA512`. `none` signs without a digest and is refused with a
-`Bullion::ConfigError` for RSA and ECDSA keys, which require one. An unrecognized
-value fails fast at boot with a `Bullion::ConfigError`.
+with `ecdsa-with-SHA512`. An explicit digest is an operator choice, so it can be
+weaker than the key: prefer a digest at least as strong as the CA key. `none`
+signs without a digest and is refused with a `Bullion::ConfigError` for RSA and
+ECDSA keys, which require one, and an explicit digest is refused for digest-less
+keys. DSA CA keys are refused because DSA is not permitted for public CAs. An
+unrecognized value fails fast at boot with a `Bullion::ConfigError`.
 
 The setting only affects certificates signed after it is changed; certificates
 already issued are untouched and do not need to be reissued. The digests used for

@@ -45,6 +45,11 @@ module Bullion
   # than "development" or "test".
   DEV_ONLY_SECRET = "SomeS3cret"
 
+  # Values accepted for the CA_SIGNING_DIGEST setting. "auto" selects the
+  # signing digest from the CA key type; the named digests force an explicit
+  # digest; "none" signs without one.
+  SIGNING_DIGESTS = %w[auto sha256 sha384 sha512 none].freeze
+
   setting :ca, reader: true do
     setting :dir, default: "tmp", constructor: -> { File.expand_path(it) }
     # The passphrase used to decrypt the CA private key. There is deliberately no
@@ -67,6 +72,13 @@ module Bullion
     setting :domains, default: "example.com", constructor: -> { it.split(",") }
     # 90 days cert expiration
     setting :cert_validity_duration, default: 60 * 60 * 24 * 30 * 3, constructor: -> { Integer(it) }
+    # Digest used when the CA signs certificates. "auto" (the default) picks
+    # the digest from the CA key type; see CA_SIGNING_DIGEST in the README.
+    setting(
+      :signing_digest,
+      default: "auto",
+      constructor: -> { it.to_s.strip.downcase }
+    )
   end
 
   setting :acme, reader: true do
@@ -182,20 +194,41 @@ module Bullion
       raise ConfigError,
             "Cert Validity Too Short"
     end
+    validate_signing_digest!
     raise ConfigError, "Missing DATABASE_URL" unless config.db_url
+  end
+
+  # Ensures CA_SIGNING_DIGEST is a recognized value.
+  # @raise [Bullion::ConfigError] if the value is not one of SIGNING_DIGESTS
+  def self.validate_signing_digest!
+    return if SIGNING_DIGESTS.include?(config.ca.signing_digest)
+
+    raise invalid_signing_digest(config.ca.signing_digest)
+  end
+
+  # The ConfigError raised for a CA_SIGNING_DIGEST value that is not one of
+  # SIGNING_DIGESTS.
+  # @param value [String] the offending setting value
+  # @return [Bullion::ConfigError]
+  def self.invalid_signing_digest(value)
+    ConfigError.new(
+      "Invalid CA_SIGNING_DIGEST: #{value.inspect}. Valid values are " \
+      "#{SIGNING_DIGESTS.join(", ")}."
+    )
   end
 end
 
 Bullion.configure do |config|
   # Config through environment variables
-  ca_dir       = ENV.fetch("CA_DIR", nil)
-  ca_secret    = ENV.fetch("CA_SECRET", nil)
-  ca_key_path  = ENV.fetch("CA_KEY_PATH", nil)
-  ca_cert_path = ENV.fetch("CA_CERT_PATH", nil)
-  ca_domains   = ENV.fetch("CA_DOMAINS", nil)
-  cert_dur     = ENV.fetch("CERT_VALIDITY_DURATION", nil)
-  db_url       = ENV.fetch("DATABASE_URL", nil)
-  nameservers  = ENV.fetch("DNS01_NAMESERVERS", nil)
+  ca_dir         = ENV.fetch("CA_DIR", nil)
+  ca_secret      = ENV.fetch("CA_SECRET", nil)
+  ca_key_path    = ENV.fetch("CA_KEY_PATH", nil)
+  ca_cert_path   = ENV.fetch("CA_CERT_PATH", nil)
+  ca_domains     = ENV.fetch("CA_DOMAINS", nil)
+  cert_dur       = ENV.fetch("CERT_VALIDITY_DURATION", nil)
+  signing_digest = ENV.fetch("CA_SIGNING_DIGEST", nil)
+  db_url         = ENV.fetch("DATABASE_URL", nil)
+  nameservers    = ENV.fetch("DNS01_NAMESERVERS", nil)
 
   # The CA passphrase has no default outside of development and test environments;
   # resolve it here so that an unset CA_SECRET fails closed at boot.
@@ -213,6 +246,7 @@ Bullion.configure do |config|
   config.ca.cert_path = ca_cert_path if ca_cert_path
   config.ca.domains = ca_domains if ca_domains
   config.ca.cert_validity_duration = cert_dur if cert_dur
+  config.ca.signing_digest = signing_digest if signing_digest
   config.db_url = db_url if db_url
   config.nameservers = nameservers if nameservers
 end

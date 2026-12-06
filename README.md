@@ -160,6 +160,7 @@ Whether run locally or via Docker, the following environment variables configure
 | `CA_KEY_PATH` | `$CA_DIR/tls.key` | Private signer key for Bullion. Keep this safe! |
 | `CA_CERT_PATH` | `$CA_DIR/tls.crt` | Public cert for Bullion. If Bullion is an intermediate CA, you'll want to include the root CA's public cert in this file as well the signed cert for Bullion. |
 | `CA_DOMAINS` | `example.com` | A comma-delimited list of domains for which Bullion will sign certificate requests. Subdomains are automatically allowed. Certificates containing other domains will be rejected. |
+| `CA_SIGNING_DIGEST` | `auto` | Signing digest for the certificates Bullion issues. `auto` picks it from the CA key type; `sha256`, `sha384`, `sha512`, and `none` override the selection. See [CA Signing Digest](#ca-signing-digest). |
 | `CERT_VALIDITY_DURATION` | `7776000` | How long should issued certs be valid (in seconds)? Default is 90 days. |
 | `DATABASE_URL` | _None_ | **(Required)** A shorthand for telling Bullion how to connect to a database. Acceptable URLs will either begin with `sqlite3:` or [`trilogy://`](https://github.com/trilogy-libraries/trilogy/tree/main/contrib/ruby). ActiveRecord connection options may be passed as query parameters, e.g. `trilogy://user:pass@host:3306/bullion?max_connections=25&checkout_timeout=5`. MySQL/MariaDB connections default to the `utf8mb4` charset; the legacy `sjis`, `cp932`, `big5`, `gbk` and `gb18030` charsets are not supported by Trilogy 2.13.2 and raise `ArgumentError` if requested. |
 | `DNS01_NAMESERVERS` | _None_ | A comma-delimited list of nameservers to use for resolving [DNS-01](https://letsencrypt.org/docs/challenge-types/#dns-01-challenge) challenges. Usually you'll want this to be set to your _internal_ nameservers so internal names resolve correctly. When not set, it'll use the host's DNS. |
@@ -208,6 +209,38 @@ demo and test tasks work out of the box; it logs a warning whenever it does so.
 That fallback is never used when `RACK_ENV` is `production` — or when `RACK_ENV` is
 unset, which is treated as a production-like environment.
 
+#### CA Signing Digest
+
+`CA_SIGNING_DIGEST` controls the digest Bullion's CA uses when it signs issued
+certificates. The default, `auto`, selects the digest from the CA key type so
+each key signs with a digest sized for its strength:
+
+| CA key | Signing digest |
+| --- | --- |
+| RSA | SHA-256 |
+| ECDSA P-256 (`secp256r1`) | SHA-256 |
+| ECDSA P-384 (`secp384r1`) | SHA-384 |
+| ECDSA P-521 (`secp521r1`) | SHA-512 |
+| Ed25519, Ed448, ML-DSA, SLH-DSA | none — these algorithms take no digest |
+
+An ECDSA key on a curve outside P-256/P-384/P-521 signs with a digest sized to
+the curve's group degree: SHA-256 up to 256 bits, SHA-384 up to 384 bits, and
+SHA-512 above that.
+
+Setting the variable to `sha256`, `sha384`, `sha512`, or `none` (case-insensitive)
+overrides the automatic selection: `sha512`, for example, makes a P-384 CA sign
+with `ecdsa-with-SHA512`. An explicit digest is an operator choice, so it can be
+weaker than the key: prefer a digest at least as strong as the CA key. `none`
+signs without a digest and is refused with a `Bullion::ConfigError` for RSA and
+ECDSA keys, which require one, and an explicit digest is refused for digest-less
+keys. DSA CA keys are refused because DSA is not permitted for public CAs. An
+unrecognized value fails fast at boot with a `Bullion::ConfigError`.
+
+The setting only affects certificates signed after it is changed; certificates
+already issued are untouched and do not need to be reissued. The digests used for
+ACME protocol operations (key authorization and JWS signatures) are fixed by
+those protocols and are not affected by `CA_SIGNING_DIGEST`.
+
 ### Post-quantum account keys
 
 Bullion accepts `AKP` ("Algorithm Key Pair") JWKs as ACME account keys. The
@@ -243,6 +276,28 @@ together with the openssl gem range Bullion already requires
 (`>= 3.0, < 5.0`). On an older OpenSSL the request is rejected with a clear
 `badPublicKey` problem document rather than a server error; classical account
 keys are unaffected.
+
+### Post-quantum readiness
+
+Bullion's post-quantum and digest-less support spans CA signing, certificate
+requests, and account keys:
+
+- **CA signing keys:** ML-DSA-44/65/87, SLH-DSA, and Ed25519 CA keys are
+  supported and sign without a digest, as their algorithms require. RSA and
+  ECDSA CA keys remain supported and sign with a digest.
+- **Leaf CSRs:** subject keys using ML-DSA or SLH-DSA are accepted, with their
+  self-signatures verified at the ASN.1 `CertificationRequestInfo` level and
+  exact key and signature algorithm matching. ML-KEM, X25519, and X448 subject
+  keys cannot sign a self-signed CSR and are rejected with a `badCSR` problem.
+- **Account keys:** RFC 9964 AKP JWKs (ML-DSA, SLH-DSA) are supported for
+  account registration and JWS authentication; ML-KEM account keys are
+  rejected as unsignable.
+- **Requirements:** ML-DSA and SLH-DSA need OpenSSL 3.5 or newer and a matching
+  `openssl` gem (`>= 3.0, < 5.0`). An algorithm the runtime cannot provide
+  fails closed rather than being accepted.
+- **Digest sizing:** the default `auto` setting signs a P-384 CA key with
+  SHA-384 and a P-521 with SHA-512; `CA_SIGNING_DIGEST` can override the
+  selection (see [CA Signing Digest](#ca-signing-digest)).
 
 ### Integrating
 

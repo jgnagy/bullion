@@ -147,6 +147,35 @@ RSpec.describe Bullion do
     end
   end
 
+  describe "CA signing digest configuration" do
+    around do |example|
+      original_digest = described_class.config.ca.signing_digest
+      example.run
+      described_class.config.ca.signing_digest = original_digest
+    end
+
+    describe ".validate_config!" do
+      it "raises a ConfigError for an unknown CA_SIGNING_DIGEST" do
+        described_class.config.ca.signing_digest = "sha1"
+        expect { described_class.validate_config! }.to(
+          raise_error(Bullion::ConfigError, /CA_SIGNING_DIGEST/)
+        )
+      end
+
+      it "accepts each recognized CA_SIGNING_DIGEST" do
+        Bullion::SIGNING_DIGESTS.each do |digest|
+          described_class.config.ca.signing_digest = digest
+          expect { described_class.validate_config! }.not_to raise_error
+        end
+      end
+    end
+
+    it "normalizes the CA_SIGNING_DIGEST value case-insensitively" do
+      described_class.config.ca.signing_digest = "SHA384"
+      expect(described_class.config.ca.signing_digest).to eq("sha384")
+    end
+  end
+
   # Puma serves each request in its own Fiber (via `fiber_per_request`), but
   # all fibers on a thread share an ActiveSupport execution context by default.
   # ActiveRecord keys connection leases off ActiveSupport::IsolatedExecutionState,

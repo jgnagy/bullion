@@ -106,15 +106,24 @@ module Bullion
         "sha512" => "SHA512"
       }.freeze
 
-      # EC curves that get an explicit signing digest when CA_SIGNING_DIGEST
-      # is "auto". Curves that are not listed are signed without an explicit
-      # digest, and OpenSSL applies its own default.
+      # EC curves with an explicit signing digest when CA_SIGNING_DIGEST is
+      # "auto". Curves that are not listed size their digest from the group
+      # degree instead.
       AUTO_SIGNING_CURVES = {
         "secp256r1" => "SHA256",
         "prime256v1" => "SHA256",
         "secp384r1" => "SHA384",
         "secp521r1" => "SHA512"
       }.freeze
+
+      # Signature algorithms whose signatures do not take a separate digest:
+      # Ed25519 and Ed448 (RFC 8410) and the NIST ML-DSA and SLH-DSA
+      # post-quantum schemes. Recognizing them by OID up front keeps the
+      # signing path from relying on OpenSSL's error text.
+      DIGESTLESS_KEY_NAMES = {
+        "1.3.101.112" => "Ed25519",
+        "1.3.101.113" => "Ed448"
+      }.merge(AKP_PUBLIC_KEY_OIDS.invert).freeze
 
       # Converts the incoming key data to an OpenSSL public key usable to verify JWT signatures
       def openssl_compat(key_data)
@@ -536,7 +545,8 @@ module Bullion
 
       # Signs a certificate with the CA key, using the digest selected by
       # CA_SIGNING_DIGEST. Keys that do not accept an explicit digest
-      # (Ed25519, Ed448, ML-DSA, SLH-DSA) are signed without one.
+      # (Ed25519, Ed448, ML-DSA, SLH-DSA) are recognized up front and signed
+      # without one.
       def sign_certificate(cert)
         key = Bullion.ca_key
         digest = ca_signing_digest(key)
@@ -544,8 +554,8 @@ module Bullion
         begin
           cert.sign(key, digest)
         rescue OpenSSL::X509::CertificateError => e
-          # Retry without a digest only when OpenSSL rejects the explicit
-          # digest for this key; anything else is a real signing failure.
+          # Retry without a digest only as a last resort for a key class we
+          # do not recognize; anything else is a real signing failure.
           unless digest && e.message.to_s.downcase.include?("invalid digest")
             raise signing_failure(e)
           end
@@ -557,36 +567,91 @@ module Bullion
       # Selects the OpenSSL digest used to sign with the CA key, following
       # the CA_SIGNING_DIGEST setting. Returns +nil+ when the key must not be
       # given an explicit digest.
-      # @raise [Bullion::ConfigError] for an unknown setting value, or for
+      # @raise [Bullion::ConfigError] for an unknown setting value, for a DSA
+      #   CA key, for an explicit digest with a digest-less key, or for
       #   "none" with a key that requires a digest
       def ca_signing_digest(key)
         setting = Bullion.config.ca.signing_digest
+
+        unless Bullion::SIGNING_DIGESTS.include?(setting)
+          raise Bullion.invalid_signing_digest(setting)
+        end
+
+        reject_dsa_ca_key! if key.is_a?(OpenSSL::PKey::DSA)
 
         case setting
         when "auto"
           auto_ca_signing_digest(key)
         when "none"
           none_ca_signing_digest(key)
-        when *SIGNING_DIGEST_NAMES.keys
-          OpenSSL::Digest.new(SIGNING_DIGEST_NAMES.fetch(setting))
         else
-          raise Bullion.invalid_signing_digest(setting)
+          explicit_ca_signing_digest(key, setting)
         end
       end
 
       # The digest for an "auto" CA_SIGNING_DIGEST, chosen from the CA key
-      # type: RSA signs with SHA-256, the NIST P-256/P-384/P-521 curves sign
-      # with SHA-256/384/512, and digest-less keys (Ed25519, Ed448, ML-DSA,
-      # SLH-DSA) and any other key type sign without an explicit digest when
-      # OpenSSL allows it.
+      # type: RSA signs with SHA-256, EC curves sign with a digest sized for
+      # the curve, and digest-less keys (Ed25519, Ed448, ML-DSA, SLH-DSA) and
+      # any other key type sign without an explicit digest when OpenSSL
+      # allows it.
       def auto_ca_signing_digest(key)
         case key
         when OpenSSL::PKey::RSA
           OpenSSL::Digest.new("SHA256")
         when OpenSSL::PKey::EC
-          curve_digest = AUTO_SIGNING_CURVES[key.group.curve_name]
-          curve_digest && OpenSSL::Digest.new(curve_digest)
+          OpenSSL::Digest.new(ec_signing_digest_name(key))
         end
+      end
+
+      # Uses the explicit curve map when it has an entry, otherwise sizes the
+      # digest from the group degree so unlisted curves do not silently fall
+      # back to OpenSSL's SHA-256 default.
+      def ec_signing_digest_name(key)
+        AUTO_SIGNING_CURVES[key.group.curve_name] || ec_curve_degree_digest(key)
+      end
+
+      def ec_curve_degree_digest(key)
+        degree = key.group.degree
+
+        if degree <= 256
+          "SHA256"
+        elsif degree <= 384
+          "SHA384"
+        else
+          "SHA512"
+        end
+      end
+
+      # An explicit digest is the operator's choice, but it cannot be used
+      # with a key whose signature algorithm takes no digest. Refuse it rather
+      # than silently signing without the requested digest.
+      def explicit_ca_signing_digest(key, setting)
+        if digestless_ca_key?(key)
+          raise Bullion::ConfigError,
+                "CA_SIGNING_DIGEST=#{setting} cannot be used with an " \
+                "#{digestless_ca_key_name(key)} CA key; use \"auto\" or \"none\"."
+        end
+
+        OpenSSL::Digest.new(SIGNING_DIGEST_NAMES.fetch(setting))
+      end
+
+      def digestless_ca_key?(key)
+        DIGESTLESS_KEY_NAMES.key?(ca_key_oid(key))
+      end
+
+      def digestless_ca_key_name(key)
+        DIGESTLESS_KEY_NAMES.fetch(ca_key_oid(key), "digest-less")
+      end
+
+      # Reads the SubjectPublicKeyInfo algorithm OID from a CA key.
+      def ca_key_oid(key)
+        OpenSSL::ASN1.decode(key.public_to_der).value[0].value[0].oid
+      end
+
+      def reject_dsa_ca_key!
+        raise Bullion::ConfigError,
+              "A DSA CA key is not supported: DSA is not permitted for public " \
+              "CAs and requires a signing digest. Use an RSA or ECDSA CA key."
       end
 
       # "none" signs without a digest, but RSA and EC keys require one, so
@@ -602,16 +667,20 @@ module Bullion
         nil
       end
 
-      # Signs without an explicit digest after OpenSSL rejected one for this
-      # key. Keeps the original failure when the key cannot sign at all.
+      # Signs without an explicit digest after OpenSSL rejected one for a key
+      # class this helper did not recognize. Reports both failures when the
+      # key cannot sign at all.
       def sign_without_digest(cert, key, original)
         cert.sign(key, nil)
-      rescue OpenSSL::X509::CertificateError
-        raise signing_failure(original)
+      rescue OpenSSL::X509::CertificateError => e
+        raise signing_failure(original, e)
       end
 
-      def signing_failure(original)
-        Bullion::Error.new("Unable to sign the certificate with the CA key (#{original.message})")
+      def signing_failure(original, retry_error = nil)
+        detail = original.message
+        detail = "#{detail}; retry without a digest: #{retry_error.message}" if retry_error
+
+        Bullion::Error.new("Unable to sign the certificate with the CA key (#{detail})")
       end
 
       # Signs an ACME CSR

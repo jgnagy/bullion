@@ -194,6 +194,16 @@ RSpec.describe(Bullion::Helpers::Ssl) do
         )
       end
     end
+
+    context "with an explicit digest" do
+      before { Bullion.config.ca.signing_digest = "sha256" }
+
+      it "refuses the CA key too" do
+        expect { signer.sign_csr(csr, "dsa_explicit_test") }.to(
+          raise_error(Bullion::ConfigError, /DSA CA key is not supported/)
+        )
+      end
+    end
   end
 
   context "with CA_SIGNING_DIGEST=none" do
@@ -247,6 +257,19 @@ RSpec.describe(Bullion::Helpers::Ssl) do
 
       expect { signer.sign_certificate(cert) }.to(
         raise_error(Bullion::Error, /invalid digest.*signing unavailable/m)
+      )
+    end
+
+    it "keeps the original error when the retry raises a different error class" do
+      cert = OpenSSL::X509::Certificate.new
+      allow(cert).to receive(:sign) do |_key, digest|
+        raise OpenSSL::X509::CertificateError, "invalid digest" if digest
+
+        raise OpenSSL::PKey::PKeyError, "key unusable"
+      end
+
+      expect { signer.sign_certificate(cert) }.to(
+        raise_error(Bullion::Error, /invalid digest.*key unusable/m)
       )
     end
   end
